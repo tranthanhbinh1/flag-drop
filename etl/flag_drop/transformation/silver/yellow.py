@@ -110,7 +110,7 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             (~pl.col("passenger_count").is_between(1, 6)).fill_null(True).alias("is_passenger_count_invalid"),
         )
         .with_columns(
-            (~pl.any_horizontal(SILVER_YELLOW.flags)).alias("is_valid_trip"),
+            (~pl.any_horizontal(SILVER_YELLOW.trip_flags)).alias("is_valid_trip"),
         )
     )
 

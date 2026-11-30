@@ -107,3 +107,12 @@ def test_flag_rates():
     assert rates["is_non_positive_fare"] == 0.25
     assert rates["is_valid_trip"] == 0.75
     assert rates["is_non_positive_duration"] == 0.0
+
+
+def test_field_flags_do_not_affect_is_valid_trip():
+    """A trip with only a field flag (no passenger_count) is still a valid trip, and must be marked so."""
+    assert SILVER_YELLOW.trip_flags == ("is_non_positive_duration", "is_non_positive_fare", "is_out_of_period")
+    flagged = valid_frame(SILVER_YELLOW).with_columns(pl.lit(True).alias("is_passenger_count_invalid"))
+    validate_silver(flagged, SILVER_YELLOW, "2024-01")
+    with pytest.raises(SilverValidationError, match="wrong value in is_valid_trip"):
+        validate_silver(flagged.with_columns(pl.lit(False).alias("is_valid_trip")), SILVER_YELLOW, "2024-01")

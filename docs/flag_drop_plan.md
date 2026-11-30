@@ -109,7 +109,13 @@ Reference data needed (dbt seeds):
   TLC's 5 = "Unknown". Any payment-mix chart covering 2010 should say so, or count null and 5 together as
   "unknown".
 - **Missing vs out-of-range in flag rates**: see the Silver null rule in §5; a quality-rate jump can be a
-  field TLC stopped filling (yellow `passenger_count` in 2025), not worse trips.
+  field TLC stopped filling, not worse trips.
+- **Yellow Flex Fare trips** (`payment_type = 0`, upfront app pricing) never record `passenger_count`:
+  ~5% of yellow trips in 2024-01, ~28% in 2025-06. They count as trips; passengers per trip must divide
+  by `trips_with_passenger_count`, and the share of trips with a known group size falls from 89% (2024)
+  to 78% (2025).
+- **Yellow tips** are card tips only (cash tips aren't recorded); FHVHV tips are in-app. Tip rates are not
+  comparable across services as-is.
 - **DDS vendor** exists only in 2009–2010; vendor-share charts over time will show it vanish in 2011.
 
 ## 3. Stories (the website)
@@ -204,14 +210,18 @@ One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `sil
   (rename maps per version, casts, `Airport_fee` → `airport_fee`). Yellow keeps nullable
   `pickup_longitude/latitude` (2009–2010) alongside nullable `pu_location_id` (2011+).
 - **Lineage columns:** `source_month`, `source_file`, `schema_version`, `ingested_at`.
-- **Row-level quality flags** (computable from the row alone): `is_non_positive_duration`,
-  `is_non_positive_fare`, `is_out_of_period`, `is_passenger_count_invalid` (yellow; outside 1–6),
-  rolled up into `is_valid_trip`. `<= 0` on purpose: a $0 fare or 0-minute trip is not a real trip.
+- **Row-level quality flags** (computable from the row alone), in two kinds:
+  - *trip flags* — `is_non_positive_duration`, `is_non_positive_fare`, `is_out_of_period` — say the record
+    is not a real, billable trip. `is_valid_trip` = no trip flag set. `<= 0` on purpose: a $0 fare or
+    0-minute trip is not a real trip.
+  - *field flags* — `is_passenger_count_invalid` (yellow; outside 1–6 or missing) — say one field is
+    unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
+    (`SilverTable.field_flags`).
 - **Missing data counts as invalid.** A flag whose input is null is True (`fill_null(True)`), so flags
-  are never null and a trip missing fare/passenger_count/timestamps is never `is_valid_trip`. Caveat for
-  the site: a rising flag rate can be TLC no longer reporting a field rather than bad trips — yellow
-  `passenger_count` is null for 4.7% of 2024-01 rows but 22% of 2025-03. Data-quality charts should split
-  "missing" (`<column> is null`) from "out of range".
+  are never null: a trip missing fare/timestamps is never `is_valid_trip`, and a trip missing
+  passenger_count is flagged but still counted. Caveat for the site: a rising flag rate can be TLC no
+  longer reporting a field rather than bad trips. Data-quality charts should split "missing"
+  (`<column> is null`) from "out of range".
 - Standardize logic lives in pure functions (`raw DataFrame → Silver DataFrame`), separate from Dagster,
   with unit tests on small fixtures.
 - Table maintenance: `OPTIMIZE` (compaction) and `VACUUM` as a scheduled Dagster job after backfills.
@@ -509,3 +519,14 @@ page beats complete models with no site.
   Revisit (Delta via a custom materialization, or month-partitioned Parquet) if the full-history rebuild
   gets slow. The fact counts flagged trips on their pickup day, so out-of-period trips create a few
   zero-trip rows on stray dates (e.g. 2002); site marts filter to the service's date range.
+- **2026-11-30 — Field flags don't invalidate trips.** Silver flags split into trip flags (duration, fare,
+  out of period → `is_valid_trip`) and field flags (yellow `is_passenger_count_invalid`, which only
+  excludes a trip from passenger metrics). Prompted by Flex Fare trips (`payment_type = 0`), which never
+  record passenger_count and grew to ~28% of yellow trips by mid-2025: counting only "no flag set" made
+  2025 yellow volume look flat against 2024 (35.5M vs 36.1M valid trips) when it actually grew 12%
+  (45.3M vs 40.4M). A date-based rule was rejected: the cause is the trip type, not the year. Yellow
+  Silver re-run for the M1 months; `fct_trips_daily_zone` gains `passengers` and
+  `trips_with_passenger_count`.
+  Open: ~200k Flex Fare trips/month in 2025 have a negative `fare_amount` but a positive `total_amount`
+  (median $4.20); unclear whether they are real fare-adjusted trips or correction records, so they stay
+  flagged for now.

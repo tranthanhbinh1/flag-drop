@@ -12,14 +12,19 @@ Conventions (carried over from the lakehouse `YellowTripsPanderaSchema`):
 - Derived business columns (has_tip, tip_ratio, year/month) moved to Gold; Silver keeps only what the
   quality flags need (`trip_duration_min`).
 
-Quality flags follow "flag, don't filter": every raw row is kept; `is_valid_trip` is True only when
-no other flag is set.
+Quality flags follow "flag, don't filter": every raw row is kept. There are two kinds:
+- trip flags say the record is not a real, billable trip (non-positive duration or fare, pickup outside
+  the file's month). `is_valid_trip` is True only when no trip flag is set; marts count these trips.
+- field flags say one field is unusable (yellow `is_passenger_count_invalid`). They don't affect
+  `is_valid_trip`; only metrics built on that field (e.g. passengers per trip) exclude them.
+  Why: yellow Flex Fare trips (`payment_type = 0`, upfront app pricing) never record passenger_count,
+  and they grew from ~5% of trips in 2024-01 to ~28% in 2025-06. Excluding them made 2025 volumes look
+  falsely low. Decided 2026-11-30.
 
 Missing data counts as invalid: a flag whose input is null is set to True (`fill_null(True)`), so a
-trip with no fare, no passenger_count or no timestamps is never `is_valid_trip`. Flags are therefore
-never null, and a high flag rate can mean "TLC stopped reporting this field", not "drivers misbehaved"
-(e.g. yellow 2025-03: 22% of rows have no passenger_count). Gold can tell the two apart with
-`<column> is null`.
+trip with no fare or no timestamps is never `is_valid_trip`, and a trip with no passenger_count is
+flagged but still valid. Flags are therefore never null, and a high flag rate can mean "TLC stopped
+reporting this field", not "drivers misbehaved". Gold can tell the two apart with `<column> is null`.
 """
 
 from dataclasses import dataclass
@@ -58,6 +63,13 @@ class SilverTable:
     flags: tuple[str, ...]
     # Columns that may never be null (lineage and flags are always added to this list).
     required: tuple[str, ...]
+    # The subset of `flags` that only mark one field unusable and so don't affect `is_valid_trip`.
+    field_flags: tuple[str, ...] = ()
+
+    @property
+    def trip_flags(self) -> tuple[str, ...]:
+        """Flags that make a record not a real trip; `is_valid_trip` is "none of these set"."""
+        return tuple(f for f in self.flags if f not in self.field_flags)
 
     @property
     def not_null(self) -> tuple[str, ...]:
@@ -90,6 +102,7 @@ SILVER_YELLOW = SilverTable(
     name="silver_yellow",
     schema_versions=("2009-01", "2010-01", "2011-01", "2023-02", "2025-01", "2026-06"),
     flags=YELLOW_FLAGS,
+    field_flags=("is_passenger_count_invalid",),  # Flex Fare trips have no passenger_count
     required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
         {
@@ -191,7 +204,7 @@ def validate_silver(df: pl.DataFrame, table: SilverTable, source_month: str) -> 
     1. Exact schema: same columns, same order, same dtypes (catches a missed cast or rename).
     2. No nulls in `table.not_null`.
     3. Every row carries this partition's `source_month` and the expected `schema_version`.
-    4. `is_valid_trip` is exactly "no other flag set".
+    4. `is_valid_trip` is exactly "no trip flag set" (field flags don't count).
     """
     problems: list[str] = []
 
@@ -212,7 +225,7 @@ def validate_silver(df: pl.DataFrame, table: SilverTable, source_month: str) -> 
         raise SilverValidationError(table.name, problems)
 
     version = table.schema_version_for(source_month)
-    any_flag = pl.any_horizontal(*table.flags)
+    any_flag = pl.any_horizontal(*table.trip_flags)
     counts = df.select(
         *[pl.col(c).null_count().alias(f"null:{c}") for c in table.not_null],
         (pl.col("source_month") != month_start(source_month)).sum().alias("bad:source_month"),

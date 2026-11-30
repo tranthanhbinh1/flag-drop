@@ -1,5 +1,6 @@
 -- One row per trip, every service, on the columns the services share. Columns a service doesn't have
--- are null (passenger_count for fhvhv). Still includes flagged trips; marts decide what to count.
+-- are null (passenger_count for fhvhv). Still includes flagged trips; marts count `is_valid_trip` and use
+-- field flags (is_passenger_count_invalid) only for metrics built on that field.
 select
     service,
     pickup_ts,
@@ -15,6 +16,7 @@ select
     congestion_surcharge,
     airport_fee,
     cbd_congestion_fee,
+    is_passenger_count_invalid,
     is_valid_trip,
     source_month
 from {{ ref('stg_silver__yellow') }}
@@ -36,6 +38,7 @@ select
     congestion_surcharge,
     airport_fee,
     cbd_congestion_fee,
+    null::boolean as is_passenger_count_invalid,
     is_valid_trip,
     source_month
 from {{ ref('stg_silver__fhvhv') }}

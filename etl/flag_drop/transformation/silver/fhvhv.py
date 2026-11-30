@@ -60,7 +60,7 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             (pl.col("base_passenger_fare") <= 0).fill_null(True).alias("is_non_positive_fare"),
         )
         .with_columns(
-            (~pl.any_horizontal(SILVER_FHVHV.flags)).alias("is_valid_trip"),
+            (~pl.any_horizontal(SILVER_FHVHV.trip_flags)).alias("is_valid_trip"),
         )
     )
 

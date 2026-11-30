@@ -267,7 +267,7 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ),
     ("zero-passengers", lambda _: {"passenger_count": 0}, "is_passenger_count_invalid"),
     ("seven-passengers", lambda _: {"passenger_count": 7}, "is_passenger_count_invalid"),
-    ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),  # missing = invalid
+    ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),  # missing = flagged
 ]
 
 
@@ -277,7 +277,15 @@ def test_each_rule_sets_only_its_own_flag(layout: Layout, change: Callable[[Layo
     validate_silver(df, SILVER_YELLOW, layout.month)  # flagged rows still meet the contract
     row = df.row(0, named=True)
     assert flags_set(row) == {flag}
-    assert row["is_valid_trip"] is False
+    # Field flags mark one unusable field; the trip itself still counts.
+    assert row["is_valid_trip"] is (flag in SILVER_YELLOW.field_flags)
+
+
+def test_flex_fare_trip_without_passenger_count_is_valid(layout: Layout):
+    """Flex Fare trips (payment_type 0) never record passenger_count; they are real trips."""
+    row = layout.run({"passenger_count": None}).row(0, named=True)
+    assert row["is_passenger_count_invalid"] is True
+    assert row["is_valid_trip"] is True
 
 
 @pytest.mark.parametrize("passengers", [1, 6])
@@ -286,7 +294,7 @@ def test_passenger_count_bounds_are_inclusive(layout: Layout, passengers: int):
 
 
 def test_rows_are_flagged_not_dropped(layout: Layout):
-    df = layout.run({}, {"fare_amount": -1.0, "passenger_count": 0}, {})
+    df = layout.run({}, {"fare_amount": -1.0, "passenger_count": 0}, {"passenger_count": 0})
     assert df.height == 3
     assert df["is_valid_trip"].to_list() == [True, False, True]
     assert flags_set(df.row(1, named=True)) == {"is_non_positive_fare", "is_passenger_count_invalid"}

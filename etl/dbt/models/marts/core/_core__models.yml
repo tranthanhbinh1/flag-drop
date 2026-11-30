@@ -26,5 +26,11 @@ models:
         description: Trips with is_valid_trip; every sum below covers these trips only.
         data_tests: [not_null]
       - name: flagged_trips
-        description: Trips failing at least one Silver quality flag, counted on their pickup day.
+        description: Trips failing a Silver trip flag (duration, fare, out of period), counted on their pickup day.
         data_tests: [not_null]
+      - name: trips_with_passenger_count
+        description: >
+          Yellow valid trips with a usable passenger_count (1-6). Flex Fare trips have none. Divide
+          `passengers` by this, not by `trips`. Null for fhvhv.
+      - name: passengers
+        description: Sum of passenger_count over trips_with_passenger_count. Null for fhvhv.

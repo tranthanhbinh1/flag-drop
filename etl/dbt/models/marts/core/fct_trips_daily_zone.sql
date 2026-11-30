@@ -10,6 +10,10 @@ select
     service,
     count(*) filter (where is_valid_trip) as trips,
     count(*) filter (where not is_valid_trip) as flagged_trips,
+    -- Yellow only. Flex Fare trips (~28% of 2025 yellow) have no passenger_count: they count as trips but
+    -- not here, so passengers per trip = passengers / trips_with_passenger_count, never / trips.
+    count(*) filter (where is_valid_trip and not is_passenger_count_invalid) as trips_with_passenger_count,
+    sum(passenger_count) filter (where is_valid_trip and not is_passenger_count_invalid) as passengers,
     sum(trip_miles) filter (where is_valid_trip) as trip_miles,
     sum(trip_duration_min) filter (where is_valid_trip) as trip_duration_min,
     sum(fare_amount) filter (where is_valid_trip) as fare_amount,
