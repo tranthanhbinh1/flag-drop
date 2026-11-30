@@ -23,7 +23,13 @@ models:
               arguments:
                 values: ["yellow", "fhvhv"]
       - name: trips
-        description: Trips with is_valid_trip; every sum below covers these trips only.
+        description: Trips with is_valid_trip. Denominator for trip_miles and trip_duration_min.
+        data_tests: [not_null]
+      - name: trips_with_fare
+        description: >
+          Valid trips with a recorded fare: all of them except yellow Flex Fare trips with placeholder money
+          fields (is_fare_unrecorded, ~2M in 2025). Denominator for every money column and for
+          tipped_trips / cbd_charged_trips.
         data_tests: [not_null]
       - name: flagged_trips
         description: Trips failing a Silver trip flag (duration, fare, out of period), counted on their pickup day.

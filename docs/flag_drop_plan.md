@@ -114,6 +114,10 @@ Reference data needed (dbt seeds):
   ~5% of yellow trips in 2024-01, ~28% in 2025-06. They count as trips; passengers per trip must divide
   by `trips_with_passenger_count`, and the share of trips with a known group size falls from 89% (2024)
   to 78% (2025).
+- **Yellow Flex Fare trips without a recorded fare**: in 2025-01..11 vendor 2 wrote ~2M Flex Fare trips
+  (2–6% of yellow per month; ~0.1–0.5% in 2024) with placeholder money fields (fare = minus the
+  surcharges, total ≈ $1.40/mile, no tip). They count as trips but not in any money metric, so averages
+  and shares divide by `trips_with_fare`, not `trips`.
 - **Yellow tips** are card tips only (cash tips aren't recorded); FHVHV tips are in-app. Tip rates are not
   comparable across services as-is.
 - **DDS vendor** exists only in 2009–2010; vendor-share charts over time will show it vanish in 2011.
@@ -214,8 +218,8 @@ One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `sil
   - *trip flags* — `is_non_positive_duration`, `is_non_positive_fare`, `is_out_of_period` — say the record
     is not a real, billable trip. `is_valid_trip` = no trip flag set. `<= 0` on purpose: a $0 fare or
     0-minute trip is not a real trip.
-  - *field flags* — `is_passenger_count_invalid` (yellow; outside 1–6 or missing) — say one field is
-    unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
+  - *field flags* — yellow `is_passenger_count_invalid` (outside 1–6 or missing) and `is_fare_unrecorded`
+    (Flex Fare placeholder money fields) — say one field is unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
     (`SilverTable.field_flags`).
 - **Missing data counts as invalid.** A flag whose input is null is True (`fill_null(True)`), so flags
   are never null: a trip missing fare/timestamps is never `is_valid_trip`, and a trip missing
@@ -527,6 +531,17 @@ page beats complete models with no site.
   (45.3M vs 40.4M). A date-based rule was rejected: the cause is the trip type, not the year. Yellow
   Silver re-run for the M1 months; `fct_trips_daily_zone` gains `passengers` and
   `trips_with_passenger_count`.
-  Open: ~200k Flex Fare trips/month in 2025 have a negative `fare_amount` but a positive `total_amount`
-  (median $4.20); unclear whether they are real fare-adjusted trips or correction records, so they stay
-  flagged for now.
+  Follow-up the same day: see "Flex Fare placeholder fares" below.
+- **2026-11-30 — Flex Fare placeholder fares are real trips without a fare.** ~200k yellow Flex Fare
+  trips/month in 2025 had `fare_amount` < 0 and `total_amount` > 0. Checked against an outside explanation
+  ("net-billed upfront trips; use total_amount for revenue" / "reversal pairs"): only vendor 2 writes them
+  (19% of its Flex Fare trips); the fare is exactly minus the surcharges (-$4.75 in 2025, -$1.00 in 2024);
+  totals are ~$1.40/mile with no tips, so total_amount is unusable too; they have no offsetting twin (3.2%
+  near-twin rate vs 3.0% for normal Flex Fare trips); the pattern jumps in 2025-01 and stops in 2025-12
+  while Flex Fare volume keeps growing. Decision: new yellow field flag `is_fare_unrecorded`
+  (`payment_type = 0 and fare_amount < 0 and total_amount > 0`), which also exempts the row from
+  `is_non_positive_fare`. Gold counts these trips but excludes them from money via `trips_with_fare`.
+  Effect: yellow 2025 vs 2024 valid trips 47.2M vs 40.5M (+16%; +12% before, ~flat before the
+  passenger_count fix). Adding the column required rebuilding `silver/yellow`: the Delta IO manager can't
+  add a column during a partition overwrite (`overwrite_schema` replaces the whole schema), so any new Silver
+  column means re-running every partition of that table.

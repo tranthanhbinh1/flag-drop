@@ -25,6 +25,8 @@ Missing data counts as invalid: a flag whose input is null is set to True (`fill
 trip with no fare or no timestamps is never `is_valid_trip`, and a trip with no passenger_count is
 flagged but still valid. Flags are therefore never null, and a high flag rate can mean "TLC stopped
 reporting this field", not "drivers misbehaved". Gold can tell the two apart with `<column> is null`.
+(Pattern flags such as yellow `is_fare_unrecorded` are the exception: they match a specific combination
+of values, so a null input is simply "no match", i.e. False.)
 """
 
 from dataclasses import dataclass
@@ -96,13 +98,21 @@ def _flags(*names: str) -> dict[str, pl.DataType]:
 #   2023-02  airport_fee renamed Airport_fee (and IDs become Int32 -- a cast, not a new version)
 #   2025-01  + cbd_congestion_fee (Congestion Relief Zone toll, from 2025-01-05)
 #   2026-06  + request_source
-YELLOW_FLAGS = ("is_non_positive_duration", "is_non_positive_fare", "is_out_of_period", "is_passenger_count_invalid")
+YELLOW_FLAGS = (
+    "is_non_positive_duration",
+    "is_non_positive_fare",
+    "is_out_of_period",
+    "is_passenger_count_invalid",
+    "is_fare_unrecorded",
+)
 
 SILVER_YELLOW = SilverTable(
     name="silver_yellow",
     schema_versions=("2009-01", "2010-01", "2011-01", "2023-02", "2025-01", "2026-06"),
     flags=YELLOW_FLAGS,
-    field_flags=("is_passenger_count_invalid",),  # Flex Fare trips have no passenger_count
+    # Flex Fare trips (payment_type 0) never record passenger_count, and in 2025 vendor 2 wrote ~2M of them
+    # with placeholder money fields (see yellow.py). Real trips either way: counted, kept out of those metrics.
+    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded"),
     required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
         {

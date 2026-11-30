@@ -32,6 +32,7 @@ select
     is_non_positive_fare,
     is_out_of_period,
     is_passenger_count_invalid,
+    is_fare_unrecorded,
     is_valid_trip,
     source_month,
     source_file,

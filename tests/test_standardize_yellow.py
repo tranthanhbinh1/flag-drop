@@ -207,6 +207,8 @@ Y2024 = Layout(
         "store_and_fwd": "store_and_fwd_flag",
         "fare_amount": "fare_amount",
         "airport_fee": "Airport_fee",
+        "payment_type": "payment_type",
+        "total_amount": "total_amount",
     },
 )
 
@@ -380,3 +382,50 @@ def test_2010_feb_mar_variant_int_rate_code_and_stray_index():
 
 def test_2023_airport_fee_rename():
     assert Y2024.run({"airport_fee": 1.75})["airport_fee"].item() == 1.75
+
+
+# --- Flex Fare placeholder fares (is_fare_unrecorded) ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("change", "flags", "valid"),
+    [
+        # vendor 2's 2025 Flex Fare rows: fare = -(surcharges), small positive total -> real trip, no fare
+        ({"payment_type": 0, "fare_amount": -4.75, "total_amount": 4.20}, {"is_fare_unrecorded"}, True),
+        ({"payment_type": 0, "fare_amount": -1.0, "total_amount": 3.0}, {"is_fare_unrecorded"}, True),
+        # refunds/voids: negative fare and total -> not a real trip
+        ({"payment_type": 0, "fare_amount": -4.75, "total_amount": -5.0}, {"is_non_positive_fare"}, False),
+        ({"payment_type": 4, "fare_amount": -12.8, "total_amount": -18.55}, {"is_non_positive_fare"}, False),
+        # the pattern needs Flex Fare: other payment types with a negative fare stay invalid
+        ({"payment_type": 1, "fare_amount": -4.75, "total_amount": 4.20}, {"is_non_positive_fare"}, False),
+        ({"payment_type": None, "fare_amount": -4.75, "total_amount": 4.20}, {"is_non_positive_fare"}, False),
+        # zero fare on a Flex Fare trip is not the placeholder pattern
+        ({"payment_type": 0, "fare_amount": 0.0, "total_amount": 4.20}, {"is_non_positive_fare"}, False),
+        # a normal Flex Fare trip
+        ({"payment_type": 0, "fare_amount": 20.59, "total_amount": 25.02}, set(), True),
+    ],
+    ids=[
+        "flex-2025",
+        "flex-2024",
+        "flex-refund",
+        "card-refund",
+        "card-neg-fare",
+        "null-payment",
+        "flex-zero",
+        "flex-ok",
+    ],
+)
+def test_flex_fare_placeholder_fares(change: dict, flags: set[str], valid: bool):
+    df = Y2024.run(change)
+    validate_silver(df, SILVER_YELLOW, Y2024.month)
+    row = df.row(0, named=True)
+    assert flags_set(row) == flags
+    assert row["is_valid_trip"] is valid
+
+
+def test_legacy_layouts_never_match_the_flex_pattern():
+    """2009/2010 have no payment_type 0; a negative fare there is always a non-positive fare."""
+    for layout_ in (Y2009, Y2010):
+        row = layout_.run({"fare_amount": -4.75}).row(0, named=True)
+        assert row["is_fare_unrecorded"] is False
+        assert row["is_non_positive_fare"] is True

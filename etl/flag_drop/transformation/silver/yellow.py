@@ -6,6 +6,14 @@
 - coordinates instead of taxi zones (zones stay null, as columns that did not exist yet),
 - 2009 has no rate code (all null) and no mta_tax before 2009-03,
 - 2010-02/03 store rate_code as Int64 and carry a stray `__index_level_0__` column (dropped by the select).
+
+Flex Fare trips with placeholder money fields (`is_fare_unrecorded`, checked against 2024-2025, 2026-11-30):
+vendor 2 (Curb) wrote ~19% of its Flex Fare trips (payment_type 0) with `fare_amount` set to minus the
+surcharges (-$4.75 = -(0.50 MTA + 1.00 improvement + 0.75 CBD + 2.50 congestion) in 2025, -$1.00 in 2024)
+and a `total_amount` of ~$1.40/mile with no tip. Times, distances and zones look like normal rides, they
+have no offsetting twin row, and the pattern stops in 2025-12 while Flex Fare volume keeps growing, so they
+are real trips whose fare wasn't recorded: valid trips, excluded from money metrics. ~0.1-0.5% of yellow
+trips/month in 2024, 2-6% in 2025-01..11. Refunds/voids (negative fare *and* total) stay non-positive fares.
 """
 
 from datetime import UTC, datetime
@@ -106,8 +114,17 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
         .with_columns(
             (pl.col("trip_duration_min") <= 0).fill_null(True).alias("is_non_positive_duration"),
             (pl.col("pickup_ts").dt.strftime("%Y-%m") != source_month).fill_null(True).alias("is_out_of_period"),
-            (pl.col("fare_amount") <= 0).fill_null(True).alias("is_non_positive_fare"),
             (~pl.col("passenger_count").is_between(1, 6)).fill_null(True).alias("is_passenger_count_invalid"),
+            # A pattern, not a missing value: null inputs mean "no match".
+            ((pl.col("payment_type") == 0) & (pl.col("fare_amount") < 0) & (pl.col("total_amount") > 0))
+            .fill_null(False)
+            .alias("is_fare_unrecorded"),
+        )
+        .with_columns(
+            # Placeholder fares are an unrecorded fare, not a refunded trip.
+            ((pl.col("fare_amount") <= 0).fill_null(True) & ~pl.col("is_fare_unrecorded")).alias(
+                "is_non_positive_fare"
+            ),
         )
         .with_columns(
             (~pl.any_horizontal(SILVER_YELLOW.trip_flags)).alias("is_valid_trip"),
