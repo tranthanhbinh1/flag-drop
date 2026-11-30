@@ -63,5 +63,6 @@ jobs:
           MINIO_ACCESS_KEY: ci
           MINIO_SECRET_KEY: ci
           SILVER_ROOT_URI: s3://flag-drop
+          GOLD_ROOT_URI: s3://flag-drop/gold
           DBT_DUCKDB_PATH: ":memory:"
         run: uv run --frozen dbt parse --profiles-dir .

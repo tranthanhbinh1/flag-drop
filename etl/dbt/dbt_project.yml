@@ -17,6 +17,12 @@ models:
   flag_drop:
     staging:
       +materialized: view # thin views over delta_scan; nothing is copied into DuckDB
+    intermediate:
+      +materialized: view # still trip-level: never materialized, only aggregated by marts
+    marts:
+      # Parquet files on MinIO (external_root in profiles.yml), plus a DuckDB view over each file so
+      # later models can ref() them. Rebuilt in full each run: external models can't be incremental.
+      +materialized: external
 
 seeds:
   flag_drop:

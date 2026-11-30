@@ -237,7 +237,7 @@ models/
       dim_zone.sql
       dim_date.sql
       dim_service.sql
-      fct_trips_daily_zone.sql      # incremental by source_month; the workhorse aggregate
+      fct_trips_daily_zone.sql      # day x pickup zone x service, sums only; the workhorse aggregate
     stories/
       mart_congestion_pricing__zone_month.sql
       mart_congestion_pricing__hourly.sql
@@ -447,8 +447,6 @@ page beats complete models with no site.
 - Include `fhv` (non-HV bases) at all, or only yellow/green/fhvhv? Its schema is thin.
 - Should Silver live on R2 later (shareable dataset, future API)? Delta on object storage needs
   conditional-write support; check delta-rs + R2 at that point.
-- Gold mart format on MinIO: dbt-duckdb `external` Parquet (leaning; see 2026-11-27 log entry) vs Delta.
-  Decide with the first mart (`fct_trips_daily_zone`).
 - Domain name.
 
 ## 14. Decision log
@@ -504,3 +502,10 @@ page beats complete models with no site.
   parquet/csv/json, so Delta Gold would need a custom materialization; Parquet is the default unless a mart
   needs Delta's partition overwrite. `profiles.yml` is in the repo with no secrets (env vars only), and CI runs
   `dbt parse` with placeholder values.
+- **2026-11-30 — Gold marts are Parquet files on MinIO, rebuilt in full.** dbt `materialized='external'`
+  writes `s3://flag-drop/gold/<model>.parquet` (`GOLD_ROOT_URI`) and leaves a DuckDB view over it for
+  downstream refs. External models can't be incremental, and they don't need to be yet:
+  `fct_trips_daily_zone` aggregates ~600M M1 trips (yellow + fhvhv 2024-2025) in 14 s into a 15 MB file.
+  Revisit (Delta via a custom materialization, or month-partitioned Parquet) if the full-history rebuild
+  gets slow. The fact counts flagged trips on their pickup day, so out-of-period trips create a few
+  zero-trip rows on stray dates (e.g. 2002); site marts filter to the service's date range.

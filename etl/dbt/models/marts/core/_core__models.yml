@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: fct_trips_daily_zone
+    description: >
+      Valid trips per pickup day, pickup zone and service, with summed miles, minutes and money.
+      Flagged trips are only counted (`flagged_trips`). Note: yellow `tip_amount` only records card tips
+      (cash tips are not reported), while FHVHV tips are in-app, so tip rates are not comparable as-is.
+    columns:
+      - name: pickup_date
+        data_tests: [not_null]
+      - name: pickup_location_id
+        description: TLC taxi zone; null for 2009-2010 yellow (coordinates only).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_taxi_zones')
+                field: location_id
+      - name: service
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["yellow", "fhvhv"]
+      - name: trips
+        description: Trips with is_valid_trip; every sum below covers these trips only.
+        data_tests: [not_null]
+      - name: flagged_trips
+        description: Trips failing at least one Silver quality flag, counted on their pickup day.
+        data_tests: [not_null]

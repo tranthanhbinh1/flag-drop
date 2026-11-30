@@ -8,6 +8,8 @@ flag_drop:
       # Relative to etl/dbt (dbt and dagster-dbt run from the project dir). Scratch only: safe to delete.
       path: "{{ env_var('DBT_DUCKDB_PATH', '../../data/flag_drop.duckdb') }}"
       threads: 4
+      # Default location for `materialized='external'` models: s3://flag-drop/gold/<model>.parquet
+      external_root: "{{ env_var('GOLD_ROOT_URI') }}"
       extensions:
         - httpfs
         - delta
