@@ -32,7 +32,7 @@ select
     is_non_positive_fare,
     is_out_of_period,
     is_valid_trip,
-    source_month,
+    ds_partition_date,
     source_file,
     schema_version,
     ingested_at

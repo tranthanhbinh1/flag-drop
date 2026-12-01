@@ -29,7 +29,8 @@ pools: dagster-home ## Set the Dagster pool limits on the Phase 1 instance
 dagster: pools ## Run `dg dev` (webserver + daemon) on localhost:3004 (fixed)
 	cd etl && uv run --frozen --env-file ../.env dg dev -p 3004
 
-defs: ## Check that the Dagster definitions load
+defs: ## Check that the Dagster definitions load (parses dbt first: gold assets are built from its manifest)
+	cd etl/dbt && uv run --frozen --env-file ../../.env dbt parse --quiet --profiles-dir .
 	cd etl && uv run --frozen --env-file ../.env dg check defs
 
 dbt: ## Run dbt in etl/dbt with the repo .env, e.g. make dbt ARGS="build -s staging"

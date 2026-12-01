@@ -46,16 +46,9 @@ jobs:
       - name: Lint and type check
         run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
 
-      - name: Tests
-        run: uv run --frozen pytest -q
-
-      # Loads the code location without any env vars (EnvVar is resolved at run time, not load time).
-      - name: Dagster definitions load
-        working-directory: etl
-        run: uv run --frozen dg check defs
-
-      # Parses models, sources and YAML without connecting to anything. profiles.yml reads these env vars
-      # when it renders, so give it placeholders; nothing here reaches MinIO.
+      # Parses models, sources and YAML without connecting to anything, and writes target/manifest.json,
+      # which the gold assets are built from (tests and the defs check below need it). profiles.yml reads
+      # these env vars when it renders, so give it placeholders; nothing here reaches MinIO.
       - name: dbt parse
         working-directory: etl/dbt
         env:
@@ -66,3 +59,11 @@ jobs:
           GOLD_ROOT_URI: s3://flag-drop/gold
           DBT_DUCKDB_PATH: ":memory:"
         run: uv run --frozen dbt parse --profiles-dir .
+
+      - name: Tests
+        run: uv run --frozen pytest -q
+
+      # Loads the code location without any env vars (EnvVar is resolved at run time, not load time).
+      - name: Dagster definitions load
+        working-directory: etl
+        run: uv run --frozen dg check defs

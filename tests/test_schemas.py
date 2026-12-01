@@ -29,7 +29,7 @@ def valid_frame(table: SilverTable, month: str = "2024-01", rows: int = 2) -> pl
     """A frame that satisfies the contract: filler values, valid trips, correct lineage."""
     row = {name: FILLERS[dtype] for name, dtype in table.schema.items()}
     row |= {
-        "source_month": month_start(month),
+        "ds_partition_date": month_start(month),
         "schema_version": table.schema_version_for(month),
         "is_valid_trip": True,
     }
@@ -80,14 +80,14 @@ def test_column_order_matters():
 def test_row_level_problems_are_all_reported():
     df = valid_frame(SILVER_FHVHV, rows=3).with_columns(
         pl.when(pl.int_range(pl.len()) == 0).then(None).otherwise(pl.col("pickup_ts")).alias("pickup_ts"),
-        pl.lit(date(2024, 2, 1)).alias("source_month"),
+        pl.lit(date(2024, 2, 1)).alias("ds_partition_date"),
         pl.lit(True).alias("is_non_positive_duration"),  # flag set but is_valid_trip still True
     )
     with pytest.raises(SilverValidationError) as exc:
         validate_silver(df, SILVER_FHVHV, "2024-01")
     assert exc.value.problems == [
         "1 null values in pickup_ts",
-        "3 rows with a wrong value in source_month",
+        "3 rows with a wrong value in ds_partition_date",
         "3 rows with a wrong value in is_valid_trip",
     ]
 

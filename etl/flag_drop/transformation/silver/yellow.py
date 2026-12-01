@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from .schemas import SILVER_YELLOW, month_start
+from .schemas import PARTITION_COLUMN, SILVER_YELLOW, month_start
 
 RENAME_2009 = {
     "vendor_name": "vendor_id",
@@ -132,7 +132,7 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
     )
 
     df = df.with_columns(
-        pl.lit(month_start(source_month)).alias("source_month"),
+        pl.lit(month_start(source_month)).alias(PARTITION_COLUMN),
         pl.lit(source_file).alias("source_file"),
         pl.lit(version).alias("schema_version"),
         pl.lit(datetime.now(UTC), dtype=pl.Datetime("us", "UTC")).alias("ingested_at"),

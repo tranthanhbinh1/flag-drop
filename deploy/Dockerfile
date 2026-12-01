@@ -21,4 +21,10 @@ RUN uv sync --frozen --no-default-groups --group pipeline --no-install-project
 COPY etl ./etl
 RUN uv sync --frozen --no-default-groups --group pipeline
 
+# dbt manifest for the gold assets (target/ is dockerignored, so it's always built fresh). Parsing renders
+# profiles.yml, so it needs the env vars to exist; placeholders are fine, nothing connects at build time.
+RUN cd etl/dbt && MINIO_ENDPOINT=http://build.invalid MINIO_ACCESS_KEY=build MINIO_SECRET_KEY=build \
+    SILVER_ROOT_URI=s3://build GOLD_ROOT_URI=s3://build/gold DBT_DUCKDB_PATH=:memory: \
+    dbt parse --quiet --profiles-dir .
+
 COPY deploy/dagster.yaml deploy/workspace.yaml /opt/dagster/home/

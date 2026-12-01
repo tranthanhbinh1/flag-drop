@@ -23,6 +23,12 @@ def monthly_partitions(dataset: str) -> dg.MonthlyPartitionsDefinition:
     return dg.MonthlyPartitionsDefinition(start_date=DATASET_START[dataset])
 
 
+def gold_monthly_partitions() -> dg.MonthlyPartitionsDefinition:
+    """Gold marts span every dataset, so they start at the earliest one (yellow, 2009-01). A month before a
+    dataset's first file simply has no rows from it."""
+    return dg.MonthlyPartitionsDefinition(start_date=min(DATASET_START.values()))
+
+
 def partition_month(partition_key: str) -> str:
     """'2024-01-01' -> '2024-01' (the month format TLC uses in filenames)."""
     return partition_key[:7]

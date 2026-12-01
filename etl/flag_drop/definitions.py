@@ -4,10 +4,12 @@ import os
 from pathlib import Path
 
 import dagster as dg
+from dagster_dbt import DbtCliResource
 from dagster_deltalake import S3Config
 from dagster_deltalake.config import ClientConfig
 from dagster_deltalake_polars import DeltaLakePolarsIOManager
 
+from flag_drop.assets.gold import dbt_project, gold_assets
 from flag_drop.assets.ingest import raw_assets
 from flag_drop.assets.silver import IO_MANAGER_KEY, silver_assets
 from flag_drop.resources import RawFiles, RawObjectStore, SilverTables, TlcSource
@@ -36,7 +38,7 @@ silver_tables = SilverTables(
 )
 
 defs = dg.Definitions(
-    assets=[*raw_assets, *silver_assets],
+    assets=[*raw_assets, *silver_assets, *gold_assets],
     resources={
         "raw_files": RawFiles(data_dir=DATA_DIR),
         IO_MANAGER_KEY: silver_io_manager,
@@ -49,5 +51,6 @@ defs = dg.Definitions(
             prefix=dg.EnvVar("MINIO_RAW_PREFIX"),
         ),
         "tlc_source": TlcSource(),
+        "dbt": DbtCliResource(project_dir=dbt_project),
     },
 )

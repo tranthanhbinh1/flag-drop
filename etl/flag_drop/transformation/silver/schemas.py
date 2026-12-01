@@ -34,11 +34,14 @@ from datetime import date
 
 import polars as pl
 
-PARTITION_COLUMN = "source_month"
+# Technical partition column, named the same on every partitioned lakehouse table (Silver and the Gold
+# quality mart): the first day of the raw file's month. Business-facing facts partition by a business
+# date instead (e.g. Gold `pickup_month`). Decided 2026-11-30.
+PARTITION_COLUMN = "ds_partition_date"
 
 
 def month_start(month: str) -> date:
-    """'YYYY-MM' (how code and Dagster name a month) -> the `source_month` value stored in Silver."""
+    """'YYYY-MM' (how code and Dagster name a month) -> the `ds_partition_date` value stored in Silver."""
     return date(int(month[:4]), int(month[5:7]), 1)
 
 
@@ -46,7 +49,7 @@ LINEAGE = pl.Schema(
     {
         # First day of the raw file's month (not of the pickup); Delta partition column. A Date, not
         # 'YYYY-MM' text, because Dagster's Delta IO manager selects a month by its start date.
-        "source_month": pl.Date,
+        PARTITION_COLUMN: pl.Date,
         "source_file": pl.String,  # raw filename, e.g. 'yellow_tripdata_2024-01.parquet'
         "schema_version": pl.String,  # first month of the raw layout this row came from, see schema_versions
         "ingested_at": pl.Datetime("us", "UTC"),  # when the Silver partition was written
@@ -213,7 +216,7 @@ def validate_silver(df: pl.DataFrame, table: SilverTable, source_month: str) -> 
 
     1. Exact schema: same columns, same order, same dtypes (catches a missed cast or rename).
     2. No nulls in `table.not_null`.
-    3. Every row carries this partition's `source_month` and the expected `schema_version`.
+    3. Every row carries this partition's `ds_partition_date` and the expected `schema_version`.
     4. `is_valid_trip` is exactly "no trip flag set" (field flags don't count).
     """
     problems: list[str] = []
@@ -238,7 +241,7 @@ def validate_silver(df: pl.DataFrame, table: SilverTable, source_month: str) -> 
     any_flag = pl.any_horizontal(*table.trip_flags)
     counts = df.select(
         *[pl.col(c).null_count().alias(f"null:{c}") for c in table.not_null],
-        (pl.col("source_month") != month_start(source_month)).sum().alias("bad:source_month"),
+        (pl.col(PARTITION_COLUMN) != month_start(source_month)).sum().alias(f"bad:{PARTITION_COLUMN}"),
         (pl.col("schema_version") != version).sum().alias("bad:schema_version"),
         (pl.col("is_valid_trip") == any_flag).sum().alias("bad:is_valid_trip"),
     ).row(0, named=True)

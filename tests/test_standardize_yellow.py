@@ -239,7 +239,7 @@ def test_good_trip_is_valid_and_passes_the_contract(layout: Layout):
 
 def test_lineage(layout: Layout):
     row = layout.run({}).row(0, named=True)
-    assert row["source_month"] == date(layout.year, int(layout.month[5:]), 1)
+    assert row["ds_partition_date"] == date(layout.year, int(layout.month[5:]), 1)
     assert row["source_file"] == f"yellow_tripdata_{layout.month}.parquet"
     assert row["schema_version"] == SILVER_YELLOW.schema_version_for(layout.month)
 

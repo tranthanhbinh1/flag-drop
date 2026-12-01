@@ -18,8 +18,9 @@ select
     cbd_congestion_fee,
     is_passenger_count_invalid,
     is_fare_unrecorded,
+    is_out_of_period,
     is_valid_trip,
-    source_month
+    ds_partition_date
 from {{ ref('stg_silver__yellow') }}
 
 union all by name
@@ -41,6 +42,7 @@ select
     cbd_congestion_fee,
     null::boolean as is_passenger_count_invalid,
     false as is_fare_unrecorded,
+    is_out_of_period,
     is_valid_trip,
-    source_month
+    ds_partition_date
 from {{ ref('stg_silver__fhvhv') }}

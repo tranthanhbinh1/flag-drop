@@ -7,6 +7,9 @@ models:
       Flagged trips are only counted (`flagged_trips`). Note: yellow `tip_amount` only records card tips
       (cash tips are not reported), while FHVHV tips are in-app, so tip rates are not comparable as-is.
     columns:
+      - name: pickup_month
+        description: First day of the pickup month; the partition column (one Parquet file per month).
+        data_tests: [not_null]
       - name: pickup_date
         data_tests: [not_null]
       - name: pickup_location_id
@@ -32,7 +35,9 @@ models:
           tipped_trips / cbd_charged_trips.
         data_tests: [not_null]
       - name: flagged_trips
-        description: Trips failing a Silver trip flag (duration, fare, out of period), counted on their pickup day.
+        description: >
+          Trips picked up in the month that fail a Silver trip flag (duration, fare). Out-of-period trips are
+          counted in fct_trip_quality_monthly, not here.
         data_tests: [not_null]
       - name: trips_with_passenger_count
         description: >

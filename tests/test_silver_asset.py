@@ -90,7 +90,7 @@ def test_rerun_replaces_the_month_and_keeps_others(lake: Path):
     upload_raw(lake, Y2024, {})  # the January file changed upstream
     materialize(lake, "2024-01")
 
-    counts = dict(silver(lake).group_by("source_month").len().iter_rows())
+    counts = dict(silver(lake).group_by("ds_partition_date").len().iter_rows())
     assert counts == {date(2009, 1, 1): 2, date(2024, 1, 1): 1}
 
 

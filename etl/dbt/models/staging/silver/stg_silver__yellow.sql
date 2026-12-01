@@ -34,7 +34,7 @@ select
     is_passenger_count_invalid,
     is_fare_unrecorded,
     is_valid_trip,
-    source_month,
+    ds_partition_date,
     source_file,
     schema_version,
     ingested_at

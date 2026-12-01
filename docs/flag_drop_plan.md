@@ -151,7 +151,7 @@ TLC CloudFront ──► BRONZE  raw parquet files, as published (data/raw/{year
                         │
                         ▼  Polars: one raw file → one Silver partition
                    SILVER  Delta Lake tables on MinIO, one per dataset (s3://flag-drop/silver/{dataset}/)
-                        │      partitioned by source_month; conformed schema across versions,
+                        │      partitioned by ds_partition_date; conformed schema across versions,
                         │      typed, row-level quality flags; partition overwrite per run
                         │
                         ▼  dbt-duckdb reads Silver via delta_scan()
@@ -204,16 +204,16 @@ should be < 10 MB compressed, the full site payload < 50 MB.
 
 One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `silver/fhvhv`.
 
-- **Partition column `source_month`** (Date, first day of the raw file's month) = the month of the raw
+- **Partition column `ds_partition_date`** (Date, first day of the raw file's month) = the month of the raw
   file, *not* the pickup month. This keeps
   one Dagster partition = one raw file = one Delta partition, so overwrites are exact and idempotent.
   Trips stamped outside their file's month are kept and flagged (`is_out_of_period`).
 - **Write mode:** overwrite only the run's partition (`mode="overwrite"` with a
-  `source_month = 'YYYY-MM'` predicate, i.e. replaceWhere). Never append.
+  `ds_partition_date = '<month start>'` predicate, i.e. replaceWhere). Never append.
 - **Conformed schema per dataset:** canonical snake_case names, fixed types, schema-version differences resolved
   (rename maps per version, casts, `Airport_fee` → `airport_fee`). Yellow keeps nullable
   `pickup_longitude/latitude` (2009–2010) alongside nullable `pu_location_id` (2011+).
-- **Lineage columns:** `source_month`, `source_file`, `schema_version`, `ingested_at`.
+- **Lineage columns:** `ds_partition_date`, `source_file`, `schema_version`, `ingested_at`.
 - **Row-level quality flags** (computable from the row alone), in two kinds:
   - *trip flags* — `is_non_positive_duration`, `is_non_positive_fare`, `is_out_of_period` — say the record
     is not a real, billable trip. `is_valid_trip` = no trip flag set. `<= 0` on purpose: a $0 fare or
@@ -251,7 +251,9 @@ models/
       dim_zone.sql
       dim_date.sql
       dim_service.sql
-      fct_trips_daily_zone.sql      # day x pickup zone x service, sums only; the workhorse aggregate
+      fct_trips_daily_zone.sql      # day x pickup zone x service, sums only; partitioned by pickup_month
+    quality/
+      fct_trip_quality_monthly.sql  # file month x service: rows and each Silver flag; ds_partition_date
     stories/
       mart_congestion_pricing__zone_month.sql
       mart_congestion_pricing__hourly.sql
@@ -265,9 +267,12 @@ Conventions:
 - **Flag, don't filter.** Row-level flags are set in Silver; flags that need joins (e.g. unknown zone)
   are added in `int_trips__enriched`. Nothing upstream of marts drops rows; marts decide. (The thesis
   Spark job filtered `passenger_count` to 1–6 in staging, which silently dropped rows — don't repeat that.)
-- Large Gold models are `incremental` with the same monthly key as Dagster partitions
-  (`--vars '{source_month: 2024-03}'`), using `delete+insert` on the month so reruns are idempotent.
-  `delta_scan` filters on `source_month` should prune to one Delta partition — verify in M1.
+- Marts are monthly-partitioned external Parquet with the same months as Dagster partitions: Dagster passes
+  `--vars '{min_date: 2024-03-01, max_date: 2024-04-01}'` (`macros/partition_window.sql`), the model reads
+  only those Silver months, and `PARTITION_BY` + `OVERWRITE_OR_IGNORE` rewrites just those months' files, so
+  reruns are idempotent. `delta_scan` filters on `ds_partition_date` prune Silver files (verified in M1).
+- Partition names: technical tables (Silver, the quality mart) use `ds_partition_date`; business facts use a
+  business date (`fct_trips_daily_zone.pickup_month`).
 - `int_trips__unioned` stays a view over Silver; materialize only `fct_trips_daily_zone` and the marts.
   Measure before optimizing.
 - Contracts (`contract: enforced`) on all marts consumed by the website.
@@ -285,8 +290,10 @@ Conventions:
     returned to `DeltaLakePolarsIOManager`, which overwrites that month's partition (predicate on the
     partition start date) in `{root}/silver/<dataset>`. Emits row count and per-flag rates. The key matches
     dagster-dbt's default for dbt source `silver.<dataset>`.
-  - dbt assets via `@dbt_assets`, partition-aware for incremental models; dbt sources map to the
-    `silver_<dataset>` asset keys so lineage is one graph.
+  - dbt assets via `@dbt_assets` (`assets/gold.py`): every model and seed is `gold/<name>`, group `gold`,
+    pool `duckdb`; dbt tests become asset checks. dbt sources map to the `silver/<dataset>` asset keys
+    (`meta.dagster.asset_key`), so lineage is one graph. Views and seeds are unpartitioned; marts (dbt tag
+    `monthly`) are monthly partitions from 2009-01 with a single-run backfill policy.
   - `site_exports`: writes Parquet for each website mart, uploads to R2.
   - `silver_maintenance` job: OPTIMIZE + VACUUM per Silver table.
 - Concurrency: Silver partitions run in parallel (pool `silver`, limit 4; fhvhv in its own pool `silver_fhvhv`,
@@ -545,3 +552,22 @@ page beats complete models with no site.
   passenger_count fix). Adding the column required rebuilding `silver/yellow`: the Delta IO manager can't
   add a column during a partition overwrite (`overwrite_schema` replaces the whole schema), so any new Silver
   column means re-running every partition of that table.
+- **2026-11-30 — dbt runs as Dagster assets.** `@dbt_assets` over `etl/dbt` with a translator that names
+  models and seeds `gold/<name>` (matching `silver/<dataset>`) and puts them in group `gold`, pool `duckdb`
+  (limit 1). The manifest is built by `dbt parse`: `prepare_if_dev` under `dg dev`, `make defs` and CI before
+  loading definitions, and the Docker build (placeholder env vars; `target/` is dockerignored so it's never
+  stale). Verified with `dg launch --assets group:gold`: 6 assets materialized, 12 dbt tests reported as
+  asset checks, all passing; the image loads all 6 gold assets.
+- **2026-11-30 — Partition naming, and Gold marts are monthly partitions (supersedes "rebuilt in full").**
+  Technical tables share one partition column name, `ds_partition_date` (Date, month start): Silver
+  (renamed from `source_month`; both Silver tables rebuilt) and the Gold quality mart. Business facts
+  partition by a business date instead: `fct_trips_daily_zone.pickup_month`, since the usual practice is to
+  partition facts by event time, and a load-date name in a fact reads as load time. The fact keeps only
+  trips picked up in their file's month (all valid trips by definition), so a month's partition is
+  complete and one Silver month maps to exactly one Gold month; out-of-period trips are counted in the new
+  `fct_trip_quality_monthly` (file month x service, every Silver flag). Storage: dbt-duckdb `external` with
+  `PARTITION_BY` + `OVERWRITE_OR_IGNORE` + a fixed file name writes one Parquet file per month and replaces
+  only the months being built (verified: a one-month Dagster run changed 2 of 54 files; a 3-month range ran
+  as one `dbt build` and changed 6). Dagster: `gold_monthly_dbt_assets` (tag `monthly`, monthly partitions
+  from 2009-01, `BackfillPolicy.single_run`) passes `min_date`/`max_date` vars; views and seeds stay in an
+  unpartitioned `gold_dbt_assets`. A plain `dbt build` still builds every month.

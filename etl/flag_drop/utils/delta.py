@@ -1,6 +1,6 @@
 """
 Silver writes go through Dagster's `DeltaLakePolarsIOManager`, which replaces one partition per run
-(`mode="overwrite"` + a `source_month = '<month start>'` predicate). It only adds that predicate when it
+(`mode="overwrite"` + a `ds_partition_date = '<month start>'` predicate). It only adds that predicate when it
 can open an *existing* table; otherwise (`except Exception: pass` in dagster-deltalake 0.29.31) it does a
 plain overwrite, which on a table another run just created would replace every month.
 

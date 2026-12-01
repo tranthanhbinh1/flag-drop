@@ -4,7 +4,8 @@ sources:
   - name: silver
     description: >
       Silver Delta tables written by Dagster (`silver/<dataset>` assets), one partition per raw file
-      (`source_month`). Read in place with DuckDB's delta_scan; filters on source_month prune files.
+      (`ds_partition_date`, first day of the raw file's month). Read in place with DuckDB's delta_scan;
+      filters on ds_partition_date prune files.
     config:
       external_location: "delta_scan('{{ env_var('SILVER_ROOT_URI') }}/silver/{name}')"
     tables:

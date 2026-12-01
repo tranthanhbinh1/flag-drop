@@ -20,9 +20,11 @@ models:
     intermediate:
       +materialized: view # still trip-level: never materialized, only aggregated by marts
     marts:
-      # Parquet files on MinIO (external_root in profiles.yml), plus a DuckDB view over each file so
-      # later models can ref() them. Rebuilt in full each run: external models can't be incremental.
+      # Parquet on MinIO (external_root in profiles.yml), one file per month, plus a DuckDB view over
+      # all months so later models can ref() them. Dagster runs these per month (tag `monthly`); see
+      # macros/partition_window.sql.
       +materialized: external
+      +tags: ["monthly"]
 
 seeds:
   flag_drop:
