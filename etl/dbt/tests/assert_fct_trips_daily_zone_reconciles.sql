@@ -1,7 +1,8 @@
 -- For every file month built in Gold, each Silver row is accounted for exactly once:
 --   quality mart rows = Silver rows; fact trips = Silver valid trips;
 --   fact flagged + out-of-period = Silver flagged (out-of-period trips live only in the quality mart).
--- Months not built yet are skipped, so a partial (per-month) build still passes.
+-- (service, month) pairs not built yet are skipped, so a partial (per-month) build still passes.
+-- Match on both: Silver can hold a month for one service that Gold has only built for the other.
 with silver as (
     select
         service,
@@ -10,7 +11,7 @@ with silver as (
         count(*) filter (where is_valid_trip) as valid,
         count(*) filter (where not is_valid_trip and not is_out_of_period) as flagged_in_period
     from {{ ref('int_trips__unioned') }}
-    where ds_partition_date in (select ds_partition_date from {{ ref('fct_trip_quality_monthly') }})
+    where (service, ds_partition_date) in (select (service, ds_partition_date) from {{ ref('fct_trip_quality_monthly') }})
     group by all
 ),
 quality as (
