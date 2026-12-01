@@ -15,6 +15,11 @@ x-dagster: &dagster
     MINIO_ENDPOINT: http://minio:9000
     DAGSTER_PG_HOST: postgres
     DAGSTER_PG_PORT: "5432"
+  volumes:
+    # DuckDB file for dbt (data/flag_drop.duckdb) and local exports.
+    - ../data:/opt/flag-drop/data
+    # data/raw is a symlink to this absolute host path; mount it at the same path so it resolves.
+    - ${RAW_DATA_DIR:?set RAW_DATA_DIR in .env}:${RAW_DATA_DIR}:ro
   networks: [infra]
   restart: unless-stopped
 
@@ -25,12 +30,6 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
     command: dagster code-server start -h 0.0.0.0 -p 4000 -m flag_drop.definitions
-    volumes:
-      - ../data:/opt/flag-drop/data
-      # data/raw is a symlink to this absolute host path; mount it at the same path so it resolves.
-      - ${RAW_DATA_DIR:?set RAW_DATA_DIR in .env}:${RAW_DATA_DIR}:ro
-    mem_limit: 40g
-    cpus: 12
     healthcheck:
       test: ["CMD", "dagster", "api", "grpc-health-check", "-p", "4000"]
       interval: 10s
@@ -41,6 +40,10 @@ services:
   dagster_daemon:
     <<: *dagster
     command: dagster-daemon run
+    # DefaultRunLauncher: the daemon dequeues runs and executes them as its own subprocesses,
+    # so runs use this container's mounts and limits (not code_location's).
+    mem_limit: 40g
+    cpus: 12
     depends_on:
       code_location: {condition: service_healthy}
 

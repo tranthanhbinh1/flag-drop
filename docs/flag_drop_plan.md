@@ -407,9 +407,9 @@ MinIO access key (read/write on `raw`) and its own Postgres user/database, never
 code location, ahead of M0/M1; see `deploy/README.md`:
 
 ```
-code_location    image built from this repo (uv sync --group pipeline); gRPC code server;
-                 runs execute here as subprocesses (DefaultRunLauncher)
-dagster_daemon   schedules, sensors, backfills, QueuedRunCoordinator
+code_location    image built from this repo (uv sync --group pipeline); gRPC code server
+dagster_daemon   schedules, sensors, backfills, QueuedRunCoordinator; runs execute here as
+                 subprocesses (DefaultRunLauncher launches from the dequeuing process)
 webserver        UI on :3000
 ```
 
@@ -417,10 +417,11 @@ webserver        UI on :3000
   with `max_concurrent_runs: 8`, and pools: `silver` = 4, `silver_fhvhv` = 2 (one FHVHV month peaks at ~15 GB RSS),
   `duckdb` = 1 (single writer), `minio_upload` = 4.
 - Run launcher: **DefaultRunLauncher**, not DockerRunLauncher. No Docker socket, no per-run images,
-  data volumes mounted into one container only. Per-run isolation isn't worth it for a single-user pipeline.
-- Bind mounts into `code_location`: `data/raw` (resolved symlink target, read-only),
+  data volumes mounted into every service (same image). Per-run isolation isn't worth it for a single-user pipeline.
+- Bind mounts into all three services: `data/raw` (resolved symlink target, read-only),
   `data/landing` and the `data/flag_drop.duckdb` scratch dir (Silver and Gold live in MinIO, not mounted).
-- `mem_limit: 40g`, `cpus: 12` on `code_location`, leaving headroom for the desktop and other stacks.
+- `mem_limit: 40g`, `cpus: 12` on `dagster_daemon` (where runs execute; first deployed on `code_location`,
+  corrected 2026-12-01 when dbt couldn't find `data/` in the daemon), leaving headroom for the desktop and other stacks.
 - Backfills: one run per partition (fits Delta partition overwrite, easy retry); revisit
   `BackfillPolicy.single_run` only if per-run overhead dominates.
 - Code changes: `docker compose build code_location && docker compose up -d code_location`; the

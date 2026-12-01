@@ -1,7 +1,7 @@
 # Deployment (Dagster on Docker Compose)
 
-Three services built from one image: `code_location` (gRPC code server; runs execute here),
-`dagster_daemon`, `webserver` (http://localhost:3000). MinIO and Postgres are shared infra from
+Three services built from one image: `code_location` (gRPC code server), `dagster_daemon` (dequeues
+runs and executes them as its own subprocesses, so it carries the run memory/CPU limits), `webserver` (http://localhost:3000). MinIO and Postgres are shared infra from
 `~/projects/infra-homelab/docker-composes/backend`, reached over the external `backend_infra` network.
 
 ## Prerequisites
@@ -30,7 +30,8 @@ docker compose -f deploy/docker-compose.yaml --env-file .env logs -f code_locati
 docker compose -f deploy/docker-compose.yaml --env-file .env down
 ```
 
-After a code change, rebuilding `code_location` is enough; the webserver reloads the location.
+After a code change, rebuild with `make up`: runs execute in the daemon's container, so it needs the new
+image too, not just `code_location`. All three services mount `data/` and the raw dir.
 
 ## Concurrency pools
 
