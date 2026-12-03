@@ -6,5 +6,7 @@
   "assets": {
     "directory": "./site"
   },
-  "workers_dev": true
+  "workers_dev": true,
+  // One public URL only: no per-version preview URLs (silences wrangler's default-on warning).
+  "preview_urls": false
 }

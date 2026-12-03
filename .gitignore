@@ -223,7 +223,7 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Flag Drop local data (raw symlink, Delta, DuckDB, exports)
-data/
+/data/
 
 # dbt (etl/dbt); target/ is ignored above
 etl/dbt/logs/

@@ -193,7 +193,7 @@
     el.replaceChildren(chart);
   }
 
-  fetch("data/monthly_trips.json")
+  fetch("extracts/monthly_trips.json")
     .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     .then(data => {
       const rows = data.rows.map(d => ({ ...d, date: d3.utcParse("%Y-%m")(d.month) }));

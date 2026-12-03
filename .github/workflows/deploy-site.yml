@@ -1,5 +1,5 @@
 # Deploy the static site (site/) to the Cloudflare Worker `flag-drop` (static assets, see wrangler.jsonc).
-# Data comes from the committed extracts in site/data/ (`make site-data`): Actions can't reach the homelab MinIO.
+# Data comes from the committed extracts in site/extracts/ (`make site-extracts`): Actions can't reach the homelab MinIO.
 # Secrets: CLOUDFLARE_API_TOKEN (Account > Workers Scripts > Edit), CLOUDFLARE_ACCOUNT_ID.
 name: Deploy site
 
@@ -26,6 +26,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+
+      # The page is useless without its data; fail here rather than publish a "couldn't load" page.
+      - name: Check the committed extracts are present
+        run: |
+          for f in site/extracts/monthly_trips.json; do
+            python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['rows'], 'no rows'" "$f" \
+              || { echo "::error file=$f::missing or empty: run make site-extracts and commit it"; exit 1; }
+          done
 
       - name: Deploy to Cloudflare Workers
         uses: cloudflare/wrangler-action@v4.1.3
