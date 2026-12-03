@@ -35,6 +35,7 @@ pipeline = [
 ]
 dev = [
     "dagster-dg-cli==1.13.31",
+    "ipykernel==7.4.0",
     "pre-commit==4.7.0",
     "pyrefly==1.5.0",
     "pytest==9.2.0",
@@ -59,7 +60,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 known-first-party = ["flag_drop"]
 
 [tool.pyrefly]
-project-includes = ["etl", "tests", "scripts"]
+project-includes = ["etl", "tests", "notebooks"]
 python-version = "3.12"
 # The editable install puts etl/ on sys.path via a .pth file; pyrefly's default heuristics
 # would then treat it as site-packages and skip it.

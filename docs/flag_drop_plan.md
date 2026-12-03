@@ -572,3 +572,10 @@ page beats complete models with no site.
   as one `dbt build` and changed 6). Dagster: `gold_monthly_dbt_assets` (tag `monthly`, monthly partitions
   from 2009-01, `BackfillPolicy.single_run`) passes `min_date`/`max_date` vars; views and seeds stay in an
   unpartitioned `gold_dbt_assets`. A plain `dbt build` still builds every month.
+- **2026-12-03 — Stay on dbt v1 (dbt-core 1.12 + dbt-duckdb); revisit dbt v2 after M1.** dbt 2.0 is GA
+  (2.0.11 current), but `dbt parse --use-v2-parser` rejects the marts' `options` (the built-in DuckDB adapter
+  has no `materialized: external`, which is how Gold writes monthly Parquet to MinIO), and the bundled driver
+  reportedly can't load `httpfs`/`delta`, which reading Silver needs. dagster-dbt's v2 support is preview and
+  can't share an environment with dbt-core. When revisited, scope it as "Gold on DuckLake via v2 catalogs",
+  not a version bump. Cheap v1-compatible prep when convenient: `'https://' in` instead of `.startswith` in
+  `profiles.yml`, and source `meta` under `config:`.

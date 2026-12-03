@@ -5,7 +5,7 @@ export DAGSTER_HOME ?= $(HOME)/.dagster/flag-drop
 COMPOSE := docker compose -f deploy/docker-compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: help dev defs dagster-home pools dbt sql test lint check up down logs
+.PHONY: help dev defs dagster-home pools dbt test lint check up down logs
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -35,9 +35,6 @@ defs: ## Check that the Dagster definitions load (parses dbt first: gold assets 
 
 dbt: ## Run dbt in etl/dbt with the repo .env, e.g. make dbt ARGS="build -s staging"
 	cd etl/dbt && uv run --frozen --env-file ../../.env dbt $(ARGS) --profiles-dir .
-
-sql: ## Open the DuckDB browser UI (localhost:4213) with views over Silver and Gold on MinIO
-	uv run --frozen --env-file .env python -u scripts/duckdb_ui.py
 
 test: ## Run pytest
 	uv run --frozen pytest -q
