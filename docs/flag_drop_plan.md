@@ -163,7 +163,7 @@ TLC CloudFront ──► BRONZE  raw parquet files, as published (data/raw/{year
                  export marts → Parquet (+ zone GeoJSON)  ──► R2 / static assets
                         │
                  Website (static) reads Parquet via DuckDB-WASM or build-time loaders
-                 hosted on Cloudflare Pages
+                 hosted on Cloudflare Workers (static assets)
 ```
 
 Why the split: per-file schema conformance across 15 years of drift is easiest as tested Python
@@ -185,7 +185,7 @@ which stays small.
 | Orchestration | Dagster + dagster-dbt | Polars assets and dbt models in one lineage graph; partitions, backfills, asset checks |
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
 | Serving data | Parquet exports of marts | Browser-friendly, cacheable, no backend |
-| Hosting | Cloudflare Pages + R2 | Static, no egress fees, free tier likely sufficient |
+| Hosting | Cloudflare Workers (static assets) + R2 | Static, no egress fees, free tier likely sufficient; Workers over Pages per Cloudflare's guidance for new projects |
 | Frontend | **Decide at M3** — see §9 | |
 
 ### Serving size budget
@@ -438,7 +438,7 @@ CREATE DATABASE dagster OWNER dagster;
 
 - On PR: `ruff check`, `ruff format --check`, `pytest` (conform functions), then build fixture Silver
   Delta tables from 1 sampled month per dataset and run `dbt build` against them; `dbt docs generate`.
-- On main: build site from committed/exported marts, deploy to Cloudflare Pages; publish dbt docs as a static subpath.
+- On main: build site from committed/exported marts, deploy to the `flag-drop` Worker (`wrangler deploy`, static assets); publish dbt docs as a static subpath.
 - Full backfills run locally (too large for CI), triggered via Dagster.
 
 ## 11. Milestones
@@ -579,3 +579,7 @@ page beats complete models with no site.
   can't share an environment with dbt-core. When revisited, scope it as "Gold on DuckLake via v2 catalogs",
   not a version bump. Cheap v1-compatible prep when convenient: `'https://' in` instead of `.startswith` in
   `profiles.yml`, and source `meta` under `config:`.
+- **2026-12-03 — Host the site on Cloudflare Workers (static assets), not Pages.** Cloudflare recommends
+  Workers for new projects ("new features and optimizations are focused on Workers"); static requests are
+  free on both. Worker `flag-drop` created; deploy is `wrangler deploy` with `assets.directory` in
+  `wrangler.jsonc`, from GitHub Actions on `main`. Leaves room for an API or cron later without moving.

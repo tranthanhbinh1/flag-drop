@@ -169,8 +169,8 @@ conda-meta/
 # Rope project settings
 .ropeproject
 
-# mkdocs/Zensical documentation
-/site
+# mkdocs/Zensical documentation (template entry; Flag Drop's site/ is the static website and is committed)
+# /site
 
 # mypy
 .mypy_cache/
@@ -229,3 +229,7 @@ data/
 etl/dbt/logs/
 etl/dbt/dbt_packages/
 etl/dbt/.user.yml
+
+# Cloudflare Wrangler / cf CLI local state
+.wrangler/
+.cloudflare/
