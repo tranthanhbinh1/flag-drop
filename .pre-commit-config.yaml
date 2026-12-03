@@ -34,3 +34,10 @@ repos:
         language: system
         types_or: [python, pyi]
         pass_filenames: false   # check the whole project: a change can break types elsewhere
+
+  - repo: https://github.com/tconbeer/sqlfmt
+    rev: v0.27.0
+    hooks:
+      - id: sqlfmt
+        language_version: python
+        additional_dependencies: ['.[jinjafmt]']

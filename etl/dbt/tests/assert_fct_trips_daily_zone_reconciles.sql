@@ -6,6 +6,10 @@
 -- still passes.
 -- Match on both: Silver can hold a month for one service that Gold has only built for
 -- the other.
+-- Reads three models, so dagster-dbt needs `dagster.ref` to load it as an asset check
+-- (on the fact) instead of only running it inside `dbt build`.
+{{ config(meta={"dagster": {"ref": {"name": "fct_trips_daily_zone"}}}) }}
+
 with
     silver as (
         select

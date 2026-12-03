@@ -35,6 +35,12 @@ def test_dbt_tests_become_asset_checks():
     assert {"assert_fct_trips_daily_zone_grain", "not_null_fct_trips_daily_zone_trips"} <= checks
 
 
+def test_multi_model_reconciliation_test_is_a_check_on_the_fact():
+    """It reads three models; without `dagster.ref` meta dagster-dbt would only run it, never show it."""
+    checks = {c.name for c in graph().asset_check_keys if c.asset_key == key("gold/fct_trips_daily_zone")}
+    assert "assert_fct_trips_daily_zone_reconciles" in checks
+
+
 def test_marts_are_monthly_partitions_and_views_are_not():
     g = graph()
     fact = g.get(key("gold/fct_trips_daily_zone"))

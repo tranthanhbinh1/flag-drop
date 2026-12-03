@@ -67,9 +67,14 @@ def gold_dbt_assets(context: dg.AssetExecutionContext, dbt: DbtCliResource):
     pool="duckdb",
 )
 def gold_monthly_dbt_assets(context: dg.AssetExecutionContext, dbt: DbtCliResource):
-    window = context.partition_time_window
-    month_vars = {"min_date": f"{window.start:%Y-%m-%d}", "max_date": f"{window.end:%Y-%m-%d}"}
-    yield from dbt.cli(["build", "--vars", json.dumps(month_vars)], context=context).stream()
+    args = ["build"]
+    # A check-only run (e.g. "Execute" on a check in the UI) has no partition: dbt then only runs the
+    # selected tests, which read whatever months are built, so no month window is needed.
+    if context.has_partition_key or context.has_partition_key_range:
+        window = context.partition_time_window
+        month_vars = {"min_date": f"{window.start:%Y-%m-%d}", "max_date": f"{window.end:%Y-%m-%d}"}
+        args += ["--vars", json.dumps(month_vars)]
+    yield from dbt.cli(args, context=context).stream()
 
 
 gold_assets = [gold_dbt_assets, gold_monthly_dbt_assets]
