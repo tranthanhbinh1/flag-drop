@@ -1,5 +1,8 @@
 // Cloudflare Worker `flag-drop`: serves site/ as static assets (no Worker script).
-// Deployed by .github/workflows/deploy-site.yml on pushes to main; locally: `npx wrangler@4.165.0 deploy`.
+// Deployed by Cloudflare Workers Builds (Git integration), the only deploy path:
+//   push to main            -> build command, then `npx wrangler deploy` (production)
+//   push to any other branch -> build command, then `npx wrangler preview` (branch Preview URL + PR comment)
+// Build command: `node tools/check_site_extracts.mjs` (set in the dashboard: Settings > Build).
 {
   "name": "flag-drop",
   "compatibility_date": "2026-12-01",
@@ -7,6 +10,9 @@
     "directory": "./site"
   },
   "workers_dev": true,
-  // One public URL only: no per-version preview URLs (silences wrangler's default-on warning).
-  "preview_urls": false
+  // Needed for workers.dev Preview URLs (and per-version Version URLs).
+  "preview_urls": true,
+  // Settings for branch Previews. Required by `wrangler preview`; empty because the site has no
+  // bindings, vars or secrets to point at staging resources.
+  "previews": {}
 }

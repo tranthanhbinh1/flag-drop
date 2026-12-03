@@ -438,7 +438,7 @@ CREATE DATABASE dagster OWNER dagster;
 
 - On PR: `ruff check`, `ruff format --check`, `pytest` (conform functions), then build fixture Silver
   Delta tables from 1 sampled month per dataset and run `dbt build` against them; `dbt docs generate`.
-- On main: build site from committed/exported marts, deploy to the `flag-drop` Worker (`wrangler deploy`, static assets); publish dbt docs as a static subpath.
+- On main: build site from committed/exported marts, Cloudflare Workers Builds deploys the `flag-drop` Worker (static assets), with a Preview per branch; publish dbt docs as a static subpath.
 - Full backfills run locally (too large for CI), triggered via Dagster.
 
 ## 11. Milestones
@@ -582,4 +582,10 @@ page beats complete models with no site.
 - **2026-12-03 — Host the site on Cloudflare Workers (static assets), not Pages.** Cloudflare recommends
   Workers for new projects ("new features and optimizations are focused on Workers"); static requests are
   free on both. Worker `flag-drop` created; deploy is `wrangler deploy` with `assets.directory` in
-  `wrangler.jsonc`, from GitHub Actions on `main`. Leaves room for an API or cron later without moving.
+  `wrangler.jsonc`. Leaves room for an API or cron later without moving.
+- **2026-12-03 — Deploy with Cloudflare Workers Builds (Git integration), with branch Previews.** Replaces the
+  GitHub Actions deploy job: one deploy path, Cloudflare's default. Push to `main` runs the build command then
+  `npx wrangler deploy`; any other branch runs `npx wrangler preview` (branch Preview URL, PR comment and check),
+  which needs `previews: {}` and `preview_urls: true` in `wrangler.jsonc`. The build command
+  `node tools/check_site_extracts.mjs` (dashboard setting) fails the build when `site/extracts/` is missing or
+  empty, after a deploy shipped a page without its data. The `CLOUDFLARE_*` GitHub secrets are no longer used.
