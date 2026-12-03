@@ -4,11 +4,11 @@
   backfill passes the whole range. Without vars (plain `dbt build`) every month is built.
 #}
 {% macro partition_window(column) -%}
-  {%- if var('min_date', none) is not none -%}
-    {{ column }} >= date '{{ var("min_date") }}' and {{ column }} < date '{{ var("max_date") }}'
-  {%- else -%}
-    true
-  {%- endif -%}
+    {%- if var("min_date", none) is not none -%}
+        {{ column }} >= date '{{ var("min_date") }}'
+        and {{ column }} < date '{{ var("max_date") }}'
+    {%- else -%} true
+    {%- endif -%}
 {%- endmacro %}
 
 {#
@@ -17,5 +17,13 @@
   leaves every other month's file alone, so rerunning one month is exact and idempotent.
 #}
 {% macro monthly_partition_options(column) -%}
-  {{ return({'partition_by': column, 'overwrite_or_ignore': 'true', 'filename_pattern': "'data'"}) }}
+    {{
+        return(
+            {
+                "partition_by": column,
+                "overwrite_or_ignore": "true",
+                "filename_pattern": "'data'",
+            }
+        )
+    }}
 {%- endmacro %}

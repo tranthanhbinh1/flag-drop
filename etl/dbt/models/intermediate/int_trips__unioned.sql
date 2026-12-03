@@ -1,6 +1,9 @@
--- One row per trip, every service, on the columns the services share. Columns a service doesn't have
--- are null (passenger_count for fhvhv). Still includes flagged trips; marts count `is_valid_trip` and use
--- field flags (is_passenger_count_invalid, is_fare_unrecorded) only for metrics built on that field.
+-- One row per trip, every service, on the columns the services share. Columns a
+-- service doesn't have
+-- are null (passenger_count for fhvhv). Still includes flagged trips; marts count
+-- `is_valid_trip` and use
+-- field flags (is_passenger_count_invalid, is_fare_unrecorded) only for metrics built
+-- on that field.
 select
     service,
     pickup_ts,
@@ -21,7 +24,7 @@ select
     is_out_of_period,
     is_valid_trip,
     ds_partition_date
-from {{ ref('stg_silver__yellow') }}
+from {{ ref("stg_silver__yellow") }}
 
 union all by name
 
@@ -45,4 +48,4 @@ select
     is_out_of_period,
     is_valid_trip,
     ds_partition_date
-from {{ ref('stg_silver__fhvhv') }}
+from {{ ref("stg_silver__fhvhv") }}

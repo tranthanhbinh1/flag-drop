@@ -1,5 +1,7 @@
--- Yellow trips as Silver publishes them, plus `service`. Thin on purpose: schema versions, codes and
--- flags were settled in Silver; anything joined or derived belongs in intermediate/ and marts/.
+-- Yellow trips as Silver publishes them, plus `service`. Thin on purpose: schema
+-- versions, codes and
+-- flags were settled in Silver; anything joined or derived belongs in intermediate/
+-- and marts/.
 select
     'yellow' as service,
     vendor_id,
@@ -38,4 +40,4 @@ select
     source_file,
     schema_version,
     ingested_at
-from {{ source('silver', 'yellow') }}
+from {{ source("silver", "yellow") }}
