@@ -169,8 +169,8 @@ conda-meta/
 # Rope project settings
 .ropeproject
 
-# mkdocs/Zensical documentation
-/site
+# mkdocs/Zensical documentation (template entry; Flag Drop's site/ is the static website and is committed)
+# /site
 
 # mypy
 .mypy_cache/
@@ -191,7 +191,7 @@ cython_debug/
 #   be found at https://github.com/github/gitignore/blob/main/Global/JetBrains.gitignore
 #   and can be added to the global gitignore or merged into this file.  For a more nuclear
 #   option (not recommended) you can uncomment the following to ignore the entire idea folder.
-# .idea/
+.idea/
 
 # Abstra
 #   Abstra is an AI-powered process automation framework.
@@ -204,7 +204,7 @@ cython_debug/
 #   can be found at https://github.com/github/gitignore/blob/main/Global/VisualStudioCode.gitignore
 #   and can be added to the global gitignore or merged into this file. However, if you prefer, you
 #   could uncomment the following to ignore the entire vscode folder
-# .vscode/
+.vscode/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Flag Drop local data (raw symlink, Delta, DuckDB, exports)
+data/
+
+# dbt (etl/dbt); target/ is ignored above
+etl/dbt/logs/
+etl/dbt/dbt_packages/
+etl/dbt/.user.yml
+
+# Cloudflare Wrangler / cf CLI local state
+.wrangler/
+.cloudflare/

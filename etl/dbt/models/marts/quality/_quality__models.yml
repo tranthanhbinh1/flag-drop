@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: fct_trip_quality_monthly
+    description: >
+      One row per TLC file month (ds_partition_date) and service: raw rows and the count of each Silver
+      quality flag. Keyed by the file, not the pickup, so out-of-period trips are counted here (and only here).
+    columns:
+      - name: ds_partition_date
+        description: First day of the TLC file's month; also the partition column (one Parquet file per month).
+        data_tests: [not_null]
+      - name: service
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["yellow", "fhvhv"]
+      - name: rows
+        data_tests: [not_null]

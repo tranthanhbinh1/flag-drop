@@ -1,0 +1,10 @@
+// Cloudflare Worker `flag-drop`: serves site/ as static assets (no Worker script).
+// Deployed by .github/workflows/deploy-site.yml on pushes to main; locally: `npx wrangler@4.165.0 deploy`.
+{
+  "name": "flag-drop",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site"
+  },
+  "workers_dev": true
+}

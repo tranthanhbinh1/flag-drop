@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flag Drop</title>
+<meta name="description" content="Fifteen-plus years of New York City taxi and ride-hail trips, in data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M7 4v25' stroke='%23d99a00' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M8 5h17l-4 6 4 6H8z' fill='%23d99a00'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #fbfaf7;
+    --surface: #ffffff;
+    --text: #1b1b1f;
+    --muted: #5d5f66;
+    --rule: #e6e3dc;
+    --yellow: #c98a00;
+    --fhvhv: #5b4bc4;
+    --accent: #c98a00;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121316;
+      --surface: #1a1b1f;
+      --text: #ececef;
+      --muted: #a3a5ad;
+      --rule: #2c2e34;
+      --yellow: #f2b632;
+      --fhvhv: #9d90ff;
+      --accent: #f2b632;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121316; --surface: #1a1b1f; --text: #ececef; --muted: #a3a5ad; --rule: #2c2e34;
+    --yellow: #f2b632; --fhvhv: #9d90ff; --accent: #f2b632; color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 16px 64px; }
+
+  .kicker {
+    font-size: 13px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--accent); font-weight: 650; margin: 0 0 10px;
+  }
+  h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -.02em; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 680px; margin: 0 0 36px; }
+  .lede strong { color: var(--text); font-weight: 600; }
+
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 10px;
+    overflow: hidden; margin: 0 0 40px;
+  }
+  .stat { background: var(--surface); padding: 18px 20px; }
+  .stat .value { font-size: 28px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .label { font-size: 14px; color: var(--muted); margin-top: 2px; }
+
+  figure { margin: 0 0 12px; }
+  figcaption h2 { font-size: 20px; margin: 0 0 4px; letter-spacing: -.01em; }
+  figcaption p { margin: 0 0 16px; color: var(--muted); font-size: 15px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; color: var(--muted); margin: 0 0 8px; }
+  .legend span::before {
+    content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
+    vertical-align: middle; margin-right: 6px; background: var(--swatch);
+  }
+  #chart:empty { min-height: 320px; } /* reserve space only until the chart renders */
+  #chart svg { overflow: visible; }
+
+  .notes { border-top: 1px solid var(--rule); margin-top: 36px; padding-top: 18px; font-size: 14px; color: var(--muted); }
+  .notes p { margin: 0 0 10px; max-width: 760px; }
+  .notes a { color: inherit; }
+  .error { color: #c0392b; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/dist/plot.umd.min.js"></script>
+</head>
+<body>
+<main>
+  <p class="kicker">Flag Drop · work in progress</p>
+  <h1>Every New York taxi and ride-hail trip, since 2009</h1>
+  <p class="lede" id="lede">Loading the numbers…</p>
+
+  <section class="stats" id="stats" aria-label="Headline numbers"></section>
+
+  <figure>
+    <figcaption>
+      <h2>Trips per month</h2>
+      <p>Valid trips by pickup month. Hover the chart for exact values.</p>
+    </figcaption>
+    <div class="legend">
+      <span style="--swatch: var(--yellow)">Yellow taxi</span>
+      <span style="--swatch: var(--fhvhv)">Uber, Lyft and other high-volume apps</span>
+    </div>
+    <div id="chart" role="img" aria-label="Line chart of monthly trips, yellow taxis versus high-volume ride-hail apps"></div>
+  </figure>
+
+  <div class="notes">
+    <p><strong>Why ride-hail starts in 2019:</strong> the city has published high-volume app trips (Uber, Lyft, Via, Juno)
+      as their own dataset only since February 2019. Their earlier trips sit in the general for-hire dataset, which Flag Drop
+      doesn't include yet, so the purple line begins there rather than at zero.</p>
+    <p><strong>What counts:</strong> trips with a positive duration and fare, picked up in the month of the file they were
+      published in. Records that fail those checks are kept and counted separately, not shown here.</p>
+    <p>Source: <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC Taxi &amp; Limousine Commission trip records</a>.
+      Built with Polars, Delta Lake, DuckDB, dbt and Dagster:
+      <a href="https://github.com/tranthanhbinh1/flag-drop">source on GitHub</a>. Stories coming soon.</p>
+    <p id="asof"></p>
+  </div>
+</main>
+
+<script>
+  const SERVICES = { yellow: "Yellow taxi", fhvhv: "Uber, Lyft and other apps" };
+  const fmtInt = d3.format(",");
+  const fmtPct = d3.format(".0%");
+
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+  function humanCount(n) {
+    if (n >= 1e9) return (n / 1e9).toFixed(2).replace(/\.?0+$/, "") + " billion";
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + " million";
+    return fmtInt(n);
+  }
+  function monthLabel(m) {
+    return d3.timeFormat("%B %Y")(d3.timeParse("%Y-%m")(m));
+  }
+
+  function summarize(rows) {
+    const byYear = d3.rollup(rows, v => ({ trips: d3.sum(v, d => d.trips), months: new Set(v.map(d => d.month)).size }),
+      d => d.service, d => d.month.slice(0, 4));
+    const fullYears = s => [...byYear.get(s)].filter(([, v]) => v.months === 12).sort(([a], [b]) => a.localeCompare(b));
+
+    const yellowYears = fullYears("yellow");
+    const [peakYear, peak] = yellowYears.reduce((best, cur) => (cur[1].trips > best[1].trips ? cur : best));
+    const [lastYear, last] = yellowYears[yellowYears.length - 1];
+    const lastFhvhv = byYear.get("fhvhv").get(lastYear);
+
+    const at = (month, service) => rows.find(d => d.month === month && d.service === service)?.trips;
+    return {
+      total: d3.sum(rows, d => d.trips),
+      peakYear, lastYear,
+      yellowChange: last.trips / peak.trips - 1,
+      appMultiple: lastFhvhv && lastFhvhv.months === 12 ? lastFhvhv.trips / last.trips : null,
+      covidDrop: at("2020-04", "yellow") / at("2020-02", "yellow") - 1,
+    };
+  }
+
+  function renderText(data, s) {
+    document.getElementById("lede").innerHTML =
+      `<strong>${humanCount(s.total)} trips</strong> from ${monthLabel(data.first_month)} to ${monthLabel(data.last_month)}, ` +
+      `rebuilt from the city's public trip records. This is the first slice of the project; the stories come next.`;
+
+    const stats = [
+      [humanCount(s.total), "trips analysed"],
+      [fmtPct(s.yellowChange).replace("-", "−"), `yellow taxi trips, ${s.peakYear} to ${s.lastYear}`],
+      s.appMultiple && [`${s.appMultiple.toFixed(1)}×`, `as many app trips as yellow taxi trips in ${s.lastYear}`],
+      [fmtPct(s.covidDrop).replace("-", "−"), "yellow taxi trips, February to April 2020"],
+    ].filter(Boolean);
+    document.getElementById("stats").innerHTML = stats
+      .map(([v, l]) => `<div class="stat"><div class="value">${v}</div><div class="label">${l}</div></div>`)
+      .join("");
+    document.getElementById("asof").textContent = `Data through ${monthLabel(data.last_month)}.`;
+  }
+
+  function renderChart(rows) {
+    const el = document.getElementById("chart");
+    const width = el.clientWidth;
+    const color = { yellow: cssVar("--yellow"), fhvhv: cssVar("--fhvhv") };
+    const chart = Plot.plot({
+      width,
+      height: Math.max(320, Math.min(440, width * 0.5)),
+      marginLeft: 48,
+      style: { background: "transparent", color: cssVar("--muted"), fontSize: "12px" },
+      x: { type: "utc", label: null },
+      y: { label: "Trips per month", grid: true, tickFormat: d => (d === 0 ? "0" : d / 1e6 + "M") },
+      color: { domain: Object.keys(color), range: Object.values(color) },
+      marks: [
+        Plot.ruleY([0], { stroke: cssVar("--rule") }),
+        Plot.line(rows, { x: "date", y: "trips", stroke: "service", strokeWidth: 2, curve: "monotone-x" }),
+        Plot.tip(rows, Plot.pointerX({
+          x: "date", y: "trips", stroke: "service",
+          title: d => `${SERVICES[d.service]}\n${monthLabel(d.month)}\n${fmtInt(d.trips)} trips`,
+        })),
+      ],
+    });
+    el.replaceChildren(chart);
+  }
+
+  fetch("data/monthly_trips.json")
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then(data => {
+      const rows = data.rows.map(d => ({ ...d, date: d3.utcParse("%Y-%m")(d.month) }));
+      renderText(data, summarize(rows));
+      renderChart(rows);
+      let pending, lastWidth = document.getElementById("chart").clientWidth;
+      new ResizeObserver(([entry]) => {
+        const w = Math.round(entry.contentRect.width);
+        if (w === lastWidth) return; // height changes from our own re-render: ignore
+        lastWidth = w;
+        clearTimeout(pending);
+        pending = setTimeout(() => renderChart(rows), 120);
+      }).observe(document.getElementById("chart"));
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderChart(rows));
+    })
+    .catch(err => {
+      document.getElementById("lede").innerHTML = `<span class="error">Couldn't load the data (${err.message}).</span>`;
+    });
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+data
+.idea
+.vscode
+**/__pycache__
+web/node_modules
+etl/dbt/target
+etl/dbt/logs
+etl/dbt/dbt_packages

@@ -1,0 +1,47 @@
+version: 2
+
+models:
+  - name: fct_trips_daily_zone
+    description: >
+      Valid trips per pickup day, pickup zone and service, with summed miles, minutes and money.
+      Flagged trips are only counted (`flagged_trips`). Note: yellow `tip_amount` only records card tips
+      (cash tips are not reported), while FHVHV tips are in-app, so tip rates are not comparable as-is.
+    columns:
+      - name: pickup_month
+        description: First day of the pickup month; the partition column (one Parquet file per month).
+        data_tests: [not_null]
+      - name: pickup_date
+        data_tests: [not_null]
+      - name: pickup_location_id
+        description: TLC taxi zone; null for 2009-2010 yellow (coordinates only).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_taxi_zones')
+                field: location_id
+      - name: service
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["yellow", "fhvhv"]
+      - name: trips
+        description: Trips with is_valid_trip. Denominator for trip_miles and trip_duration_min.
+        data_tests: [not_null]
+      - name: trips_with_fare
+        description: >
+          Valid trips with a recorded fare: all of them except yellow Flex Fare trips with placeholder money
+          fields (is_fare_unrecorded, ~2M in 2025). Denominator for every money column and for
+          tipped_trips / cbd_charged_trips.
+        data_tests: [not_null]
+      - name: flagged_trips
+        description: >
+          Trips picked up in the month that fail a Silver trip flag (duration, fare). Out-of-period trips are
+          counted in fct_trip_quality_monthly, not here.
+        data_tests: [not_null]
+      - name: trips_with_passenger_count
+        description: >
+          Yellow valid trips with a usable passenger_count (1-6). Flex Fare trips have none. Divide
+          `passengers` by this, not by `trips`. Null for fhvhv.
+      - name: passengers
+        description: Sum of passenger_count over trips_with_passenger_count. Null for fhvhv.
