@@ -22,6 +22,16 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Placeholders for the vars profiles.yml reads when dbt renders it. Job-wide, not just on `dbt parse`:
+    # `dg check defs` is a dev command, so gold.py's prepare_if_dev() re-parses dbt there too.
+    # Nothing in CI reaches MinIO (.invalid never resolves).
+    env:
+      MINIO_ENDPOINT: http://minio.invalid:9000
+      MINIO_ACCESS_KEY: ci
+      MINIO_SECRET_KEY: ci
+      SILVER_ROOT_URI: s3://flag-drop
+      GOLD_ROOT_URI: s3://flag-drop/gold
+      DBT_DUCKDB_PATH: ":memory:"
     steps:
       - uses: actions/checkout@v7
 
@@ -47,23 +57,15 @@ jobs:
         run: uv run --frozen pre-commit run --all-files --show-diff-on-failure
 
       # Parses models, sources and YAML without connecting to anything, and writes target/manifest.json,
-      # which the gold assets are built from (tests and the defs check below need it). profiles.yml reads
-      # these env vars when it renders, so give it placeholders; nothing here reaches MinIO.
+      # which the gold assets are built from (tests and the defs check below need it).
       - name: dbt parse
         working-directory: etl/dbt
-        env:
-          MINIO_ENDPOINT: http://minio.invalid:9000
-          MINIO_ACCESS_KEY: ci
-          MINIO_SECRET_KEY: ci
-          SILVER_ROOT_URI: s3://flag-drop
-          GOLD_ROOT_URI: s3://flag-drop/gold
-          DBT_DUCKDB_PATH: ":memory:"
         run: uv run --frozen dbt parse --profiles-dir .
 
       - name: Tests
         run: uv run --frozen pytest -q
 
-      # Loads the code location without any env vars (EnvVar is resolved at run time, not load time).
+      # Loads the code location (Dagster EnvVars resolve at run time; dbt gets the job-level placeholders).
       - name: Dagster definitions load
         working-directory: etl
         run: uv run --frozen dg check defs
