@@ -1,8 +1,9 @@
-"""Export the small, public extracts the static site reads: `make site-data`.
+"""Export the small, public extracts the static site reads: `make site-extracts`.
 
-The site deploys from GitHub Actions, which can't reach the homelab MinIO, so the extracts are committed
-under site/data/. They are tiny aggregates of public TLC data (a few KB), safe to publish. Re-run after a
-Gold backfill and commit the diff; the deploy job ships it on the next push to main.
+The site is deployed by Cloudflare Workers Builds, which can't reach the homelab MinIO, so the extracts are committed
+under site/extracts/, kept apart from the repo-root /data/ (local-only, gitignored). They are tiny aggregates
+of public TLC data (a few KB), safe to publish. Re-run after a Gold backfill and commit the diff; the deploy
+build ships it on the next push to main (and shows it in the branch Preview before that).
 """
 
 import json
@@ -12,7 +13,7 @@ import duckdb
 
 from flag_drop.utils.explore import connect
 
-SITE_DATA_DIR = Path(__file__).resolve().parents[2] / "site" / "data"
+SITE_EXTRACTS_DIR = Path(__file__).resolve().parents[2] / "site" / "extracts"
 
 
 def monthly_trips(con: duckdb.DuckDBPyConnection) -> dict:
@@ -43,7 +44,7 @@ def write_json(payload: dict, path: Path) -> None:
 
 def main() -> None:
     payload = monthly_trips(connect(verbose=False))
-    path = SITE_DATA_DIR / "monthly_trips.json"
+    path = SITE_EXTRACTS_DIR / "monthly_trips.json"
     write_json(payload, path)
     print(f"Wrote {len(payload['rows'])} rows ({payload['first_month']}..{payload['last_month']}) to {path}")
 

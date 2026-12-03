@@ -49,6 +49,6 @@ def test_empty_fact_refuses_to_export():
 
 def test_written_file_round_trips(con, tmp_path):
     payload = monthly_trips(con)
-    path = tmp_path / "data" / "monthly_trips.json"
+    path = tmp_path / "extracts" / "monthly_trips.json"
     write_json(payload, path)
     assert json.loads(path.read_text()) == payload

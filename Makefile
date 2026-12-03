@@ -5,7 +5,7 @@ export DAGSTER_HOME ?= $(HOME)/.dagster/flag-drop
 COMPOSE := docker compose -f deploy/docker-compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: help dev defs dagster-home pools dbt site-data site test lint check up down logs
+.PHONY: help dev defs dagster-home pools dbt site-extracts site test lint check up down logs
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -36,7 +36,7 @@ defs: ## Check that the Dagster definitions load (parses dbt first: gold assets 
 dbt: ## Run dbt in etl/dbt with the repo .env, e.g. make dbt ARGS="build -s staging"
 	cd etl/dbt && uv run --frozen --env-file ../../.env dbt $(ARGS) --profiles-dir .
 
-site-data: ## Export the site's data extracts from Gold to site/data/ (commit the result)
+site-extracts: ## Export the site's published data extracts from Gold to site/extracts/ (commit the result)
 	uv run --frozen --env-file .env python -m flag_drop.site_data
 
 site: ## Preview the static site on http://localhost:8080
