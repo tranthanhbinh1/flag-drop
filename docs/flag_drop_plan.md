@@ -1,7 +1,8 @@
 # Flag Drop — Project Plan
 
 > **Flag Drop: 15 years of NYC trips, in data.** Successor to the `lakehouse` (Spark/Iceberg/Airflow) thesis project.
-> Status: plan, pre-scaffold. Written 2026-11-23; stack revised 2026-11-23 (see §14).
+> Status: **M1 done 2026-12-03** (live at the Worker's workers.dev URL); M2 in progress, see §11.
+> Written 2026-11-23; stack revised 2026-11-23 (see §14).
 
 ## 1. Goal
 
@@ -184,7 +185,7 @@ which stays small.
 | Gold transform | dbt-core + dbt-duckdb | Industry-standard modeling; tests, contracts and docs for free |
 | Orchestration | Dagster + dagster-dbt | Polars assets and dbt models in one lineage graph; partitions, backfills, asset checks |
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
-| Serving data | Parquet exports of marts | Browser-friendly, cacheable, no backend |
+| Serving data | Parquet exports of marts (M1: small JSON extracts committed to `site/extracts/`) | Browser-friendly, cacheable, no backend |
 | Hosting | Cloudflare Workers (static assets) + R2 | Static, no egress fees, free tier likely sufficient; Workers over Pages per Cloudflare's guidance for new projects |
 | Frontend | **Decide at M3** — see §9 | |
 
@@ -294,8 +295,9 @@ Conventions:
     pool `duckdb`; dbt tests become asset checks. dbt sources map to the `silver/<dataset>` asset keys
     (`meta.dagster.asset_key`), so lineage is one graph. Views and seeds are unpartitioned; marts (dbt tag
     `monthly`) are monthly partitions from 2009-01 with a single-run backfill policy.
-  - `site_exports`: writes Parquet for each website mart, uploads to R2.
-  - `silver_maintenance` job: OPTIMIZE + VACUUM per Silver table.
+  - `site_exports`: writes Parquet for each website mart, uploads to R2. *Not built:* M1 uses
+    `make site-extracts` (`flag_drop/site_data.py`) to write committed JSON instead (see §14, 2026-12-03).
+  - `silver_maintenance` job: OPTIMIZE + VACUUM per Silver table. *Not built (M2).*
 - Concurrency: Silver partitions run in parallel (pool `silver`, limit 4; fhvhv in its own pool `silver_fhvhv`,
   limit 2, because one fhvhv month peaks at ~15 GB RSS against ~4 GB for yellow, measured 2026-11-26). Verified 2026-11-26 with
   12 parallel writer processes (delta-rs 1.7, local FS): writes to disjoint partitions of an existing table
@@ -304,7 +306,8 @@ Conventions:
   dbt (DuckDB writer) runs with a pool of 1.
 - Asset checks: row counts vs previous month (anomaly band), share of invalid trips per month,
   freshness of latest partition, schema fingerprint unchanged within a schema version, Bronze vs Silver row
-  count equality (Silver never drops rows).
+  count equality (Silver never drops rows). *Status: only the dbt tests are live as checks (Gold, including
+  the Silver↔Gold reconciliation); the Silver checks listed here are M2 work.*
 - Sensor/schedule: monthly check of TLC for newly published months → materialize new partitions → rebuild exports.
 - Deployment: see §10 (`dagster dev` first, Docker Compose from M2). The site does not depend on Dagster being up.
 
@@ -325,36 +328,37 @@ New: per-month invalid-trip rate published to `mart_data_quality__month` and ren
 ```
 flag-drop/
   pyproject.toml / uv.lock
+  Makefile                        # `make help`: dagster, up/down, dbt, site-extracts, site, check
   README.md
-  AGENTS.md                       # agent instructions, like the lakehouse repo
+  wrangler.jsonc                  # Cloudflare Worker `flag-drop`: serves site/ (Workers Builds deploys it)
   etl/                            # the whole pipeline: Python package + dbt project
-    dg.toml                       # dg project root (`make dev` runs from here)
+    dg.toml                       # dg project root (`make dagster` runs from here)
     flag_drop/                    # Python package; only assets/, resources, partitions, definitions import Dagster
       definitions.py
-      assets/{ingest,silver,dbt,exports}.py
+      assets/{ingest,silver,gold}.py
       transformation/silver/
         schemas.py                # Silver contracts: pl.Schema, schema versions, validation
-        {yellow,green,fhv,fhvhv}.py  # pure Polars standardize functions + rename maps
-      utils/tlc.py                # TLC download + raw file validation
-      checks.py
+        {yellow,fhvhv}.py         # pure Polars standardize functions + rename maps (green, fhv: M2)
+      utils/                      # TLC download + raw validation, Delta helpers, explore.connect() for notebooks
+      site_data.py                # `make site-extracts`: Gold -> site/extracts/*.json
       partitions.py
       resources.py
     dbt/                          # dbt project (Gold), its own root
       dbt_project.yml
-      profiles.yml                # duckdb path via env var
+      profiles.yml                # env vars only, no secrets
       models/ seeds/ macros/ tests/
-  tests/                          # pytest: conform functions on small fixtures
+  tests/                          # pytest: standardize functions, assets, site extracts
+  notebooks/                      # Jupyter exploration over Silver/Gold on MinIO (explore.ipynb)
+  site/                           # static site (plain HTML + Observable Plot until the M3 frontend decision)
+    extracts/                     # committed, published data the page reads (not under /data)
+  tools/check_site_extracts.mjs   # Workers Builds build command: fail if extracts are missing/empty
   deploy/                         # docker-compose.yaml, dagster.yaml, Dockerfile (phase 2)
-  web/                            # site (framework decided at M3)
-  scripts/                        # one-off utilities
   docs/                           # this plan, ADRs, write-ups
-  data/                           # gitignored
+  data/                           # local only, gitignored (`/data/`)
     raw/                          # Bronze archive (symlink to lakehouse/data, read-only)
     landing/                      # Bronze months downloaded by Flag Drop
-    silver/                       # Delta tables
-    flag_drop.duckdb              # DuckDB scratch/catalog (Gold marts themselves live on MinIO)
-    exports/                      # site Parquet
-  .github/workflows/
+    flag_drop.duckdb              # DuckDB scratch/catalog (Silver and Gold live on MinIO)
+  .github/workflows/ci.yml
 ```
 
 ## 9. Frontend decision (M3)
@@ -403,8 +407,8 @@ MinIO access key (read/write on `raw`) and its own Postgres user/database, never
 ### Phase 2 (M2+): Docker Compose in this repo
 
 `deploy/docker-compose.yaml` with three services, joining the infra-homelab network as external
-(network `backend_infra`, verified). **Status 2026-11-24: stack scaffolded and running** with an empty
-code location, ahead of M0/M1; see `deploy/README.md`:
+(network `backend_infra`, verified). **Status: running the full pipeline since 2026-12-01** (scaffolded
+2026-11-24 with an empty code location); see `deploy/README.md`:
 
 ```
 code_location    image built from this repo (uv sync --group pipeline); gRPC code server
@@ -422,10 +426,10 @@ webserver        UI on :3000
   `data/landing` and the `data/flag_drop.duckdb` scratch dir (Silver and Gold live in MinIO, not mounted).
 - `mem_limit: 40g`, `cpus: 12` on `dagster_daemon` (where runs execute; first deployed on `code_location`,
   corrected 2026-12-01 when dbt couldn't find `data/` in the daemon), leaving headroom for the desktop and other stacks.
-- Backfills: one run per partition (fits Delta partition overwrite, easy retry); revisit
-  `BackfillPolicy.single_run` only if per-run overhead dominates.
-- Code changes: `docker compose build code_location && docker compose up -d code_location`; the
-  webserver and daemon pick up the reloaded location.
+- Backfills: Silver runs one run per partition (fits Delta partition overwrite, easy retry); Gold marts use
+  `BackfillPolicy.single_run` (one `dbt build` over the whole range, pool `duckdb` = 1).
+- Code changes: `make up` (rebuilds the image and recreates the services; runs execute in the daemon, so it
+  must pick up the new code too).
 
 One-time Postgres setup for phase 2:
 
@@ -436,24 +440,39 @@ CREATE DATABASE dagster OWNER dagster;
 
 ### CI/CD
 
-- On PR: `ruff check`, `ruff format --check`, `pytest` (conform functions), then build fixture Silver
-  Delta tables from 1 sampled month per dataset and run `dbt build` against them; `dbt docs generate`.
+- On PR (live): pre-commit (ruff, ruff format, pyrefly, sqlfmt), `dbt parse`, `pytest`, `dg check defs`, with
+  placeholder env vars at job level. Planned: fixture Silver Delta tables from 1 sampled month per dataset
+  and a `dbt build` against them; `dbt docs generate`.
 - On main: build site from committed/exported marts, Cloudflare Workers Builds deploys the `flag-drop` Worker (static assets), with a Preview per branch; publish dbt docs as a static subpath.
 - Full backfills run locally (too large for CI), triggered via Dagster.
 
 ## 11. Milestones
 
-| # | Milestone | Exit criteria |
-|---|---|---|
-| M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green |
-| M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified |
-| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; OPTIMIZE/VACUUM job |
+| # | Milestone | Exit criteria | Status |
+|---|---|---|---|
+| M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green | Done 2026-11-27 |
+| M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
+| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; OPTIMIZE/VACUUM job | In progress, see below |
 | M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR |
 | M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots |
 | M5 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story |
 
 Keep M1 deliberately small: one dataset pair, two years, end to end to a deployed placeholder
 page beats complete models with no site.
+
+### M2 status (2026-12-04)
+
+| Exit criterion | Status |
+|---|---|
+| Compose deployment live | Done (2026-12-01) |
+| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** standardizer to build, then add to `int_trips__unioned`; **fhv** pending the §13 decision. Bronze is topped up to 2026-09 (fhv 2026-08) |
+| Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
+| Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
+| OPTIMIZE/VACUUM job | To do (`silver_maintenance`) |
+
+Also for M2: a Gold run over a window with no Silver rows writes one all-null placeholder row (dbt-duckdb
+`external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which fails `not_null`; seen 2026-12-01 and
+deleted by hand. Guard it (skip empty windows, or filter the placeholder) before the next partial backfill.
 
 ## 12. Carry-over from `lakehouse`
 
@@ -466,7 +485,9 @@ page beats complete models with no site.
 
 ## 13. Open questions
 
-- Include `fhv` (non-HV bases) at all, or only yellow/green/fhvhv? Its schema is thin.
+- Include `fhv` (non-HV bases) at all, or only yellow/green/fhvhv? Its schema is thin. Note: before 2019-02 the
+  app trips are inside `fhv`, so including it is the only way the site's ride-hail line can start before 2019.
+- The workers.dev subdomain is the account default; pick a custom subdomain or domain (see "Domain name").
 - Should Silver live on R2 later (shareable dataset, future API)? Delta on object storage needs
   conditional-write support; check delta-rs + R2 at that point.
 - Domain name.
@@ -589,3 +610,12 @@ page beats complete models with no site.
   which needs `previews: {}` and `preview_urls: true` in `wrangler.jsonc`. The build command
   `node tools/check_site_extracts.mjs` (dashboard setting) fails the build when `site/extracts/` is missing or
   empty, after a deploy shipped a page without its data. The `CLOUDFLARE_*` GitHub secrets are no longer used.
+- **2026-12-03 — Site data: small extracts committed under `site/extracts/`, not exported to R2 yet.** Workers
+  Builds can't reach the homelab MinIO, so `make site-extracts` writes JSON aggregates from Gold (a few KB of
+  public data) and they ship with the commit. Kept apart from `/data/` (local, gitignored). The M1 page is plain
+  HTML + Observable Plot from a CDN; the M3 frontend decision (§9) still stands. Revisit when a page needs
+  more than a few hundred KB.
+- **2026-12-03 — Exploration in a Jupyter notebook, not the DuckDB UI.** `notebooks/explore.ipynb` with
+  `flag_drop.utils.explore.connect()` (S3 secret from `.env`, views over every Silver Delta table and Gold
+  Parquet mart, the zone seed as `ref.taxi_zones`). The DuckDB UI only accepts a `localhost` origin, which broke
+  behind the remote-editor port forward.
