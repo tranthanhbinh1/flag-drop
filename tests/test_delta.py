@@ -35,3 +35,18 @@ def test_table_accepts_a_date_partition_overwrite(tmp_path: Path):
 
     counts = dict(pl.read_delta(uri).group_by("ds_partition_date").len().iter_rows())
     assert counts == {date(2024, 1, 1): 5, date(2024, 2, 1): 2}
+
+
+def test_partition_values_lists_months_and_tolerates_a_missing_table(tmp_path: Path):
+    from deltalake import write_deltalake
+
+    from flag_drop.utils.delta import partition_values
+
+    uri = str(tmp_path / "t")
+    assert partition_values(uri, "ds_partition_date") == set()
+    ensure_table(uri, SCHEMA, ["ds_partition_date"])
+    assert partition_values(uri, "ds_partition_date") == set()  # created but empty
+    for month in (date(2024, 1, 1), date(2024, 2, 1)):
+        df = pl.DataFrame({"x": [1], "ds_partition_date": [month]}, schema=SCHEMA)
+        write_deltalake(uri, df, mode="append")
+    assert partition_values(uri, "ds_partition_date") == {"2024-01-01", "2024-02-01"}

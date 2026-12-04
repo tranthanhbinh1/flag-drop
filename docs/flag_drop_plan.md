@@ -465,14 +465,15 @@ page beats complete models with no site.
 | Exit criterion | Status |
 |---|---|
 | Compose deployment live | Done (2026-12-01) |
-| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** standardizer to build, then add to `int_trips__unioned`; **fhv** pending the §13 decision. Bronze is topped up to 2026-09 (fhv 2026-08) |
+| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** standardizer to build, then add to `int_trips__unioned`; **fhv** in scope (decided 2026-12-04, §14), standardizer to build. Bronze is topped up to 2026-09 (fhv 2026-08) |
 | Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
 | Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
 | OPTIMIZE/VACUUM job | To do (`silver_maintenance`) |
 
-Also for M2: a Gold run over a window with no Silver rows writes one all-null placeholder row (dbt-duckdb
-`external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which fails `not_null`; seen 2026-12-01 and
-deleted by hand. Guard it (skip empty windows, or filter the placeholder) before the next partial backfill.
+Done 2026-12-04: a Gold run over a window with no Silver rows used to write one all-null placeholder row
+(dbt-duckdb `external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which failed `not_null` (seen
+2026-12-01, deleted by hand). `gold_monthly_dbt_assets` now skips dbt when no Silver table has a partition in
+the window (see §14).
 
 ## 12. Carry-over from `lakehouse`
 
@@ -485,8 +486,6 @@ deleted by hand. Guard it (skip empty windows, or filter the placeholder) before
 
 ## 13. Open questions
 
-- Include `fhv` (non-HV bases) at all, or only yellow/green/fhvhv? Its schema is thin. Note: before 2019-02 the
-  app trips are inside `fhv`, so including it is the only way the site's ride-hail line can start before 2019.
 - The workers.dev subdomain is the account default; pick a custom subdomain or domain (see "Domain name").
 - Should Silver live on R2 later (shareable dataset, future API)? Delta on object storage needs
   conditional-write support; check delta-rs + R2 at that point.
@@ -619,3 +618,17 @@ deleted by hand. Guard it (skip empty windows, or filter the placeholder) before
   `flag_drop.utils.explore.connect()` (S3 secret from `.env`, views over every Silver Delta table and Gold
   Parquet mart, the zone seed as `ref.taxi_zones`). The DuckDB UI only accepts a `localhost` origin, which broke
   behind the remote-editor port forward.
+- **2026-12-04 — Include `fhv`; count all its trips as ride-hail.** Before 2019-02 the app trips (Uber, Lyft, …)
+  are only in `fhv`, so without it the site's ride-hail line starts in 2019 (the M1 page shows it from 2020)
+  and story 2 ("The rise of ride-hail", 2011→2019) has no data. `fhv` has no company column, only
+  `dispatching_base_num`, and it also holds black-car and car-service bases. Accepted simplification: every
+  `fhv` trip counts as ride-hail, with a caveat on the site that pre-2019 figures include traditional car
+  services. Refinement if needed later: a `fhv_bases` seed (base number → company) to split out the app bases.
+  Check pickup-zone coverage in 2015–2016 before relying on those years.
+- **2026-12-04 — Gold skips empty windows instead of letting dbt write a placeholder.** dbt-duckdb's `external`
+  materialization turns an empty result into one all-NULL row (written to `__HIVE_DEFAULT_PARTITION__` under
+  `PARTITION_BY`) and rebuilds the model's view with `where <every column> is not null`, which hides real rows
+  that have nulls (e.g. every fhvhv row, whose `passengers` is null). `gold_monthly_dbt_assets` lists Silver
+  partitions from the Delta logs (`utils/delta.partition_values`) and skips dbt when none fall in the window
+  (dagster-dbt specs are skippable, so the run succeeds with no materializations). A window that is only
+  partly empty is fine. Rejected: overriding the vendored materialization (150 lines to own).

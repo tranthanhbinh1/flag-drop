@@ -27,3 +27,11 @@ def ensure_table(
             return False
         raise
     return True
+
+
+def partition_values(uri: str, column: str, storage_options: dict[str, str] | None = None) -> set[str]:
+    """Distinct values of partition column `column` as delta-rs reports them ('2024-01-01' for a Date).
+    Reads only the transaction log. Empty if the table doesn't exist yet."""
+    if not DeltaTable.is_deltatable(uri, storage_options=storage_options):
+        return set()
+    return {p[column] for p in DeltaTable(uri, storage_options=storage_options).partitions()}

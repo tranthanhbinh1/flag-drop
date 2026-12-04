@@ -49,3 +49,46 @@ def test_marts_are_monthly_partitions_and_views_are_not():
     assert g.get(key("gold/fct_trip_quality_monthly")).partitions_def == fact.partitions_def
     for view in ("gold/stg_silver__yellow", "gold/int_trips__unioned", "gold/stg_taxi_zones"):
         assert g.get(key(view)).partitions_def is None, view
+
+
+def silver_month(root, dataset: str, month: str) -> None:
+    from datetime import date
+
+    import polars as pl
+    from deltalake import write_deltalake
+
+    df = pl.DataFrame({"x": [1], "ds_partition_date": [date.fromisoformat(month)]})
+    write_deltalake(f"{root}/silver/{dataset}", df, mode="append", partition_by=["ds_partition_date"])
+
+
+def test_silver_months_between_spans_every_dataset(tmp_path):
+    from flag_drop.assets.gold import silver_months_between
+    from flag_drop.resources import SilverTables
+
+    silver_month(tmp_path, "yellow", "2024-01-01")
+    silver_month(tmp_path, "green", "2024-03-01")
+    tables = SilverTables(root_uri=str(tmp_path))  # fhv, fhvhv: no table yet
+    assert silver_months_between(tables, "2024-01-01", "2024-03-01") == {"2024-01-01"}
+    assert silver_months_between(tables, "2024-02-01", "2024-04-01") == {"2024-03-01"}
+    assert silver_months_between(tables, "2024-04-01", "2024-05-01") == set()
+
+
+def test_monthly_marts_skip_dbt_for_a_window_without_silver(tmp_path):
+    """dbt-duckdb would write an all-NULL placeholder row for an empty month; the run must not call dbt."""
+    from dagster_dbt import DbtCliResource
+
+    from flag_drop.assets.gold import dbt_project, gold_monthly_dbt_assets
+    from flag_drop.resources import SilverTables
+
+    class NoDbt(DbtCliResource):
+        def cli(self, *args, **kwargs):
+            raise AssertionError("dbt must not run for an empty window")
+
+    silver_month(tmp_path, "yellow", "2024-01-01")
+    result = dg.materialize(
+        [gold_monthly_dbt_assets],
+        partition_key="2024-02-01",
+        resources={"dbt": NoDbt(project_dir=dbt_project), "silver_tables": SilverTables(root_uri=str(tmp_path))},
+    )
+    assert result.success
+    assert result.get_asset_materialization_events() == []
