@@ -8,6 +8,8 @@ What the raw files look like (schema of every file 2015-01..2026-08, values of e
   it is a real trip whose duration is unknown, so it is exempt from `is_non_positive_duration`.
 - Pickup zone is null for 15-33% of trips until 2019-01, ~0% 2019-02..2020-09, then 75-90% from 2020-10.
   Trips count either way; zone-level charts need an "unknown zone" share.
+- Until 2019-01 some zone IDs are 0 (192k pickups, 3.55M dropoffs) or -1 (4 pickups): not zones (TLC zones are
+  1-265), so they become null like any other unknown zone.
 - The app companies (Uber, Lyft, Via, Juno) report here until 2019-01 (23.2M trips that month), then move to
   fhvhv (fhv drops to 1.7M in 2019-02). Which base belongs to which company isn't in the data.
 - `SR_Flag` is null or 1-19 (a trip's place in an app shared-ride chain), set only 2017-05..2019-01.
@@ -33,6 +35,9 @@ RENAME = {
 # What pickup-only records (2015-01..2017-05) put in dropOff_datetime.
 DROPOFF_SENTINEL = datetime(1989, 1, 1)
 
+# Zone IDs below 1 (0, -1) mean "unknown zone".
+ZONE_COLUMNS = ("pickup_location_id", "dropoff_location_id")
+
 
 def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.DataFrame:
     version = SILVER_FHV.schema_version_for(source_month)
@@ -47,6 +52,7 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
     df = (
         df.with_columns(
             pl.col("dispatching_base_num", "affiliated_base_num").str.strip_chars(),
+            *(pl.when(pl.col(c) >= 1).then(pl.col(c)).alias(c) for c in ZONE_COLUMNS),
             # A pattern, not a missing value: null inputs mean "no match".
             (pl.col("dropoff_ts") == DROPOFF_SENTINEL).fill_null(False).alias("is_dropoff_unrecorded"),
         )

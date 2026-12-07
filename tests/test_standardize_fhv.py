@@ -21,6 +21,7 @@ SILVER_TO_RAW = {
     "pickup_ts": "pickup_datetime",
     "dropoff_ts": "dropOff_datetime",
     "pickup_location_id": "PUlocationID",
+    "dropoff_location_id": "DOlocationID",
     "sr_flag": "SR_Flag",
 }
 
@@ -141,6 +142,13 @@ def test_trip_without_zone_is_valid(layout: Layout):
     row = layout.run({"pickup_location_id": None}).row(0, named=True)
     assert row["is_valid_trip"] is True
     assert row["pickup_location_id"] is None
+
+
+@pytest.mark.parametrize("zone", [0, -1])
+def test_non_zone_ids_become_null(layout: Layout, zone: int):
+    row = layout.run({"pickup_location_id": zone, "dropoff_location_id": zone}).row(0, named=True)
+    assert (row["pickup_location_id"], row["dropoff_location_id"]) == (None, None)
+    assert row["is_valid_trip"] is True
 
 
 def test_base_numbers_are_stripped(layout: Layout):

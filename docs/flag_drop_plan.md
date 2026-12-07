@@ -132,9 +132,11 @@ Reference data needed (dbt seeds):
   so those trips have no duration (`is_dropoff_unrecorded`, still valid trips). fhv never has fare or distance.
 - **fhv pickup zones are often missing**: 15–33% of trips until 2019-01, ~0% 2019-02..2020-09, 75–90% from
   2020-10. Borough/zone charts of fhv need an "unknown zone" share; trip totals are unaffected.
+  Zone IDs 0 and -1 (until 2019-01; 192k pickups, 3.55M dropoffs) aren't zones and become null in Silver.
 - **The app trips move from fhv to fhvhv in 2019-02** (fhv 23.2M trips in 2019-01 → 1.7M in 2019-02). Per the
-  2026-12-04 decision every fhv trip counts as ride-hail, so pre-2019 ride-hail includes black cars and car
-  services, and from 2019-02 the remaining ~1–2M fhv trips/month are only those.
+  2026-12-07 decision fhv counts as ride-hail only through 2019-01 (so pre-2019 ride-hail includes black cars
+  and car services); from 2019-02 the remaining ~1–2M fhv trips/month are only those and stay off the
+  ride-hail line.
 
 ## 3. Stories (the website)
 
@@ -638,6 +640,7 @@ the window (see §14).
   `fhv` trip counts as ride-hail, with a caveat on the site that pre-2019 figures include traditional car
   services. Refinement if needed later: a `fhv_bases` seed (base number → company) to split out the app bases.
   Check pickup-zone coverage in 2015–2016 before relying on those years.
+  *Revised 2026-12-07:* fhv counts as ride-hail only through 2019-01 (see below).
 - **2026-12-04 — Gold skips empty windows instead of letting dbt write a placeholder.** dbt-duckdb's `external`
   materialization turns an empty result into one all-NULL row (written to `__HIVE_DEFAULT_PARTITION__` under
   `PARTITION_BY`) and rebuilds the model's view with `where <every column> is not null`, which hides real rows
@@ -661,3 +664,8 @@ the window (see §14).
   integer `sr_flag` (1–19, a shared-ride chain position), not a Boolean. In Gold, fhv has null money/distance
   and `is_fare_unrecorded = true`, so it adds to `trips` only (`trips_with_fare = 0`, enforced by a test). No
   new Gold column for the dropoff flag, so existing month files keep their schema and no full rebuild is needed.
+- **2026-12-07 — fhv counts as ride-hail only through 2019-01.** The app companies move to `fhvhv` in 2019-02
+  (fhv 23.2M trips in 2019-01 → 1.7M in 2019-02); what stays in `fhv` afterwards is black cars and car services.
+  The site's ride-hail line is `fhv` up to 2019-01 followed by `fhvhv` from 2019-02, and later `fhv` trips stay
+  off it (the site compares taxis with apps). This is a presentation rule: Silver and Gold keep
+  `service = 'fhv'` for every month, so nothing upstream changes.
