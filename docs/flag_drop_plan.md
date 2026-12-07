@@ -128,6 +128,13 @@ Reference data needed (dbt seeds):
 - **Green vendor 6 has no metered fare**: every vendor 6 trip (from 2025-02; ~5% of green trips in 2025, ~10% in
   2026) has a flat placeholder `fare_amount` ($3.00, $2.90, $0.00, …) and the real money only in `total_amount`.
   They are flagged `is_fare_unrecorded`: counted as trips, kept out of fare metrics (`trips_with_fare`).
+- **fhv is pickups only until 2017-05**: bases didn't report dropoffs (the raw dropoff is a 1989-01-01 sentinel),
+  so those trips have no duration (`is_dropoff_unrecorded`, still valid trips). fhv never has fare or distance.
+- **fhv pickup zones are often missing**: 15–33% of trips until 2019-01, ~0% 2019-02..2020-09, 75–90% from
+  2020-10. Borough/zone charts of fhv need an "unknown zone" share; trip totals are unaffected.
+- **The app trips move from fhv to fhvhv in 2019-02** (fhv 23.2M trips in 2019-01 → 1.7M in 2019-02). Per the
+  2026-12-04 decision every fhv trip counts as ride-hail, so pre-2019 ride-hail includes black cars and car
+  services, and from 2019-02 the remaining ~1–2M fhv trips/month are only those.
 
 ## 3. Stories (the website)
 
@@ -344,7 +351,7 @@ flag-drop/
       assets/{ingest,silver,gold}.py
       transformation/silver/
         schemas.py                # Silver contracts: pl.Schema, schema versions, validation
-        {yellow,green,fhvhv}.py   # pure Polars standardize functions + rename maps (fhv: M2)
+        {yellow,green,fhv,fhvhv}.py  # pure Polars standardize functions + rename maps
       utils/                      # TLC download + raw validation, Delta helpers, explore.connect() for notebooks
       site_data.py                # `make site-extracts`: Gold -> site/extracts/*.json
       partitions.py
@@ -471,7 +478,7 @@ page beats complete models with no site.
 | Exit criterion | Status |
 |---|---|
 | Compose deployment live | Done (2026-12-01) |
-| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** standardizer, Silver asset and Gold wiring done 2026-12-04 (all 153 files, 84.5M rows, pass the contract locally), backfill to run; **fhv** in scope (decided 2026-12-04, §14), standardizer to build. Bronze is topped up to 2026-09 (fhv 2026-08) |
+| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** standardizer, Silver asset and Gold wiring done 2026-12-07 (all 140 files, 812M rows, pass the contract locally), backfill to run. Bronze is topped up to 2026-09 (fhv 2026-08) |
 | Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
 | Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
 | OPTIMIZE/VACUUM job | To do (`silver_maintenance`) |
@@ -646,3 +653,11 @@ the window (see §14).
   `is_non_positive_fare` checks `total_amount` instead (refund/void when <= 0). Without that exemption vendor 6's
   $0.00 placeholders would have marked ~1.2–1.6% of 2026 green trips invalid. Green has no `airport_fee`
   (null in `int_trips__unioned`).
+- **2026-12-07 — fhv Silver: one layout; pickup-only records are valid trips.** All 140 files (2015-01..2026-08)
+  share one 7-column layout with dtype drift only. Until 2017-05 the dropoff is a 1989-01-01 sentinel: it becomes
+  null and sets the field flag `is_dropoff_unrecorded`, which exempts the row from `is_non_positive_duration`
+  (same pattern as `is_fare_unrecorded` and the fare flag). Without it every 2015–2017-05 trip (~270M) would
+  be invalid. Any other missing or bogus dropoff stays invalid (9 rows in total). `SR_Flag` is kept as the
+  integer `sr_flag` (1–19, a shared-ride chain position), not a Boolean. In Gold, fhv has null money/distance
+  and `is_fare_unrecorded = true`, so it adds to `trips` only (`trips_with_fare = 0`, enforced by a test). No
+  new Gold column for the dropoff flag, so existing month files keep their schema and no full rebuild is needed.

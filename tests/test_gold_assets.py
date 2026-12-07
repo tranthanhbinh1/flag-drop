@@ -19,6 +19,7 @@ def test_staging_reads_the_silver_assets():
     assert g.get(key("gold/stg_silver__yellow")).parent_keys == {key("silver/yellow")}
     assert g.get(key("gold/stg_silver__fhvhv")).parent_keys == {key("silver/fhvhv")}
     assert g.get(key("gold/stg_silver__green")).parent_keys == {key("silver/green")}
+    assert g.get(key("gold/stg_silver__fhv")).parent_keys == {key("silver/fhv")}
 
 
 def test_models_and_seeds_are_gold_assets_in_the_duckdb_pool():

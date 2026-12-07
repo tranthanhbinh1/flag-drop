@@ -54,6 +54,23 @@ with
             false as is_fare_unrecorded
         from {{ ref("stg_silver__fhvhv") }}
         where {{ partition_window("ds_partition_date") }}
+
+        union all by name
+
+        -- No fare column, so no fare flags. Pickup-only records (is_dropoff_unrecorded)
+        -- are valid trips; count them in Silver if the site needs that rate.
+        select
+            service,
+            ds_partition_date,
+            is_valid_trip,
+            is_non_positive_duration,
+            null::boolean as is_non_positive_fare,
+            is_out_of_period,
+            null::boolean as is_passenger_count_invalid,
+            null::boolean as is_passenger_count_missing,
+            false as is_fare_unrecorded
+        from {{ ref("stg_silver__fhv") }}
+        where {{ partition_window("ds_partition_date") }}
     )
 
 select

@@ -207,6 +207,42 @@ SILVER_GREEN = SilverTable(
     ),
 )
 
+# --- fhv ------------------------------------------------------------------------------------------
+#
+# Schema versions (verified against every raw file 2015-01..2026-08 on 2026-12-07):
+#   2015-01  one layout throughout: dispatching_base_num, pickup_datetime, dropOff_datetime, PUlocationID,
+#            DOlocationID, SR_Flag, Affiliated_base_number. Dtype drift only (location IDs Double/Int64, SR_Flag
+#            Null/Double/Int64). The 2017-06 change (bases start reporting dropoffs) is a change of values, not
+#            layout: before it the dropoff is a 1989-01-01 sentinel, handled by `is_dropoff_unrecorded`.
+# No money, distance or passenger columns. Until 2019-01 the app companies (Uber, Lyft, ...) report here; from
+# 2019-02 they are in fhvhv.
+FHV_FLAGS = ("is_non_positive_duration", "is_out_of_period", "is_dropoff_unrecorded")
+
+SILVER_FHV = SilverTable(
+    name="silver_fhv",
+    schema_versions=("2015-01",),
+    flags=FHV_FLAGS,
+    # Bases didn't have to report dropoffs before 2017-06: a real trip whose duration is unknown.
+    field_flags=("is_dropoff_unrecorded",),
+    # dropoff_ts and trip_duration_min are null when the dropoff wasn't recorded.
+    required=("pickup_ts",),
+    schema=pl.Schema(
+        {
+            "dispatching_base_num": pl.String,  # TLC base license, e.g. 'B02510'; whitespace stripped
+            "affiliated_base_num": pl.String,  # as published, stripped (some values aren't base numbers)
+            "pickup_ts": pl.Datetime("us"),
+            "dropoff_ts": pl.Datetime("us"),
+            "pickup_location_id": pl.Int32,
+            "dropoff_location_id": pl.Int32,
+            # Raw SR_Flag: null, or 1-19 for a trip in an app shared-ride chain (2017-05..2019-01 only).
+            "sr_flag": pl.Int32,
+            "trip_duration_min": pl.Float64,
+            **_flags(*FHV_FLAGS),
+            **LINEAGE,
+        }
+    ),
+)
+
 # --- fhvhv ----------------------------------------------------------------------------------------
 #
 # Schema versions (verified 2026-11-24):
@@ -254,7 +290,12 @@ SILVER_FHVHV = SilverTable(
     ),
 )
 
-SILVER_TABLES: dict[str, SilverTable] = {"yellow": SILVER_YELLOW, "green": SILVER_GREEN, "fhvhv": SILVER_FHVHV}
+SILVER_TABLES: dict[str, SilverTable] = {
+    "yellow": SILVER_YELLOW,
+    "green": SILVER_GREEN,
+    "fhv": SILVER_FHV,
+    "fhvhv": SILVER_FHVHV,
+}
 
 
 # --- validation -----------------------------------------------------------------------------------

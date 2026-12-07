@@ -5,9 +5,10 @@ import polars as pl
 
 from flag_drop.partitions import monthly_partitions, partition_month
 from flag_drop.resources import RawObjectStore, SilverTables
-from flag_drop.transformation.silver import fhvhv, green, yellow
+from flag_drop.transformation.silver import fhv, fhvhv, green, yellow
 from flag_drop.transformation.silver.schemas import (
     PARTITION_COLUMN,
+    SILVER_FHV,
     SILVER_FHVHV,
     SILVER_GREEN,
     SILVER_YELLOW,
@@ -81,6 +82,8 @@ def build_silver_asset(
 silver_assets: list[dg.AssetsDefinition] = [
     build_silver_asset("yellow", SILVER_YELLOW, yellow.standardize),
     build_silver_asset("green", SILVER_GREEN, green.standardize),
+    # Biggest months (2018, ~24M rows) are narrow: seven raw columns, so the regular pool.
+    build_silver_asset("fhv", SILVER_FHV, fhv.standardize),
     # One fhvhv month peaks at ~15 GB RSS (yellow ~4 GB), so it gets its own, smaller pool; limits in `make pools`.
     build_silver_asset("fhvhv", SILVER_FHVHV, fhvhv.standardize, pool="silver_fhvhv"),
 ]

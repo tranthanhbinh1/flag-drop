@@ -1,6 +1,7 @@
 -- One row per trip, every service, on the columns the services share. Columns a
 -- service doesn't have
--- are null (passenger_count for fhvhv, airport_fee for green). Still includes flagged
+-- are null (passenger_count for fhvhv, airport_fee for green, money and distance for
+-- fhv). Still includes flagged
 -- trips; marts count
 -- `is_valid_trip` and use
 -- field flags (is_passenger_count_invalid, is_fare_unrecorded) only for metrics built
@@ -74,3 +75,29 @@ select
     is_valid_trip,
     ds_partition_date
 from {{ ref("stg_silver__fhvhv") }}
+
+union all by name
+
+-- No money or distance: is_fare_unrecorded is true for every fhv trip, so marts count
+-- them in `trips` and never in fare metrics (trips_with_fare = 0).
+select
+    service,
+    pickup_ts,
+    dropoff_ts,
+    pickup_location_id,
+    dropoff_location_id,
+    null::integer as passenger_count,
+    null::double as trip_miles,
+    trip_duration_min,
+    null::double as fare_amount,
+    null::double as tip_amount,
+    null::double as tolls_amount,
+    null::double as congestion_surcharge,
+    null::double as airport_fee,
+    null::double as cbd_congestion_fee,
+    null::boolean as is_passenger_count_invalid,
+    true as is_fare_unrecorded,
+    is_out_of_period,
+    is_valid_trip,
+    ds_partition_date
+from {{ ref("stg_silver__fhv") }}

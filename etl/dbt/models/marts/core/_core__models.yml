@@ -24,9 +24,11 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ["yellow", "green", "fhvhv"]
+                values: ["yellow", "green", "fhv", "fhvhv"]
       - name: trips
-        description: Trips with is_valid_trip. Denominator for trip_miles and trip_duration_min.
+        description: >
+          Trips with is_valid_trip. Denominator for trip_miles and trip_duration_min, except fhv: no distance
+          at all, and no duration before 2017-06 (pickup-only records), so don't average those for fhv.
         data_tests: [not_null]
       - name: trips_with_fare
         description: >

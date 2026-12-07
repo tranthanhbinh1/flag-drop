@@ -6,6 +6,7 @@ from pathlib import Path
 import dagster as dg
 import polars as pl
 import pytest
+import test_standardize_fhv as fhv_rows
 import test_standardize_fhvhv as fhvhv_rows
 import test_standardize_green as green_rows
 from dagster_deltalake import LocalConfig
@@ -15,8 +16,8 @@ from test_standardize_yellow import Y2009, Y2024, Layout
 
 from flag_drop.assets.silver import IO_MANAGER_KEY, build_silver_asset
 from flag_drop.resources import SilverTables
-from flag_drop.transformation.silver import fhvhv, green, yellow
-from flag_drop.transformation.silver.schemas import SILVER_FHVHV, SILVER_GREEN, SILVER_YELLOW
+from flag_drop.transformation.silver import fhv, fhvhv, green, yellow
+from flag_drop.transformation.silver.schemas import SILVER_FHV, SILVER_FHVHV, SILVER_GREEN, SILVER_YELLOW
 from flag_drop.utils.tlc import raw_relpath
 
 
@@ -31,7 +32,10 @@ def raw_store(lake: Path) -> FakeObjectStore:
 
 
 def upload_raw(
-    lake: Path, layout: Layout | fhvhv_rows.Layout | green_rows.Layout, *changes: dict, dataset: str = "yellow"
+    lake: Path,
+    layout: Layout | fhv_rows.Layout | fhvhv_rows.Layout | green_rows.Layout,
+    *changes: dict,
+    dataset: str = "yellow",
 ) -> None:
     store = raw_store(lake)
     path = store.path(store.key(raw_relpath(dataset, layout.month)))
@@ -43,6 +47,7 @@ ASSETS = {
     "yellow": build_silver_asset("yellow", SILVER_YELLOW, yellow.standardize),
     "fhvhv": build_silver_asset("fhvhv", SILVER_FHVHV, fhvhv.standardize),
     "green": build_silver_asset("green", SILVER_GREEN, green.standardize),
+    "fhv": build_silver_asset("fhv", SILVER_FHV, fhv.standardize),
 }
 
 
@@ -131,3 +136,17 @@ def test_green_month_round_trips_through_delta(lake: Path):
     assert df["is_valid_trip"].to_list() == [True, True]
     assert df["is_fare_unrecorded"].to_list() == [False, True]
     assert mat.metadata["schema_version"].value == "2014-01"
+
+
+def test_pickup_only_fhv_month_round_trips_through_delta(lake: Path):
+    """A 2015 month has no dropoffs at all: an all-null dropoff_ts column must still keep its Datetime type."""
+    sentinel = {"dropoff_ts": fhv_rows.DROPOFF_SENTINEL}
+    upload_raw(lake, fhv_rows.F2015, sentinel, {**sentinel, "pickup_location_id": None}, dataset="fhv")
+
+    [mat] = materialize(lake, "2015-03", dataset="fhv").asset_materializations_for_node("silver__fhv")
+
+    df = silver(lake, "fhv")
+    assert df.schema == SILVER_FHV.schema
+    assert df["dropoff_ts"].null_count() == 2
+    assert df["is_valid_trip"].to_list() == [True, True]
+    assert mat.metadata["rate_is_dropoff_unrecorded"].value == 1.0
