@@ -33,6 +33,7 @@ select
     is_non_positive_duration,
     is_non_positive_fare,
     is_out_of_period,
+    is_distance_invalid,
     is_valid_trip,
     ds_partition_date,
     source_file,

@@ -13,7 +13,9 @@
 -- fct_trip_quality_monthly instead, so they can't land in another month's partition.
 --
 -- Three denominators, one per kind of metric:
--- trips                       volume, miles, minutes (every valid trip)
+-- trips                       volume and minutes (every valid trip)
+-- trips_with_distance         miles and minutes per mile: valid trips whose distance
+-- is usable (not is_distance_invalid: zero, or faster than 80 mph over the trip)
 -- trips_with_fare             money: fare, tips, tolls, fees and the
 -- tipped/CBD-charged counts. Excludes
 -- trips whose fare wasn't recorded (is_fare_unrecorded): yellow Flex Fare placeholders
@@ -29,6 +31,7 @@ with
         select
             *,
             is_valid_trip and not coalesce(is_fare_unrecorded, false) as has_fare,
+            is_valid_trip and not coalesce(is_distance_invalid, true) as has_distance,
             is_valid_trip
             and not coalesce(is_passenger_count_invalid, true) as has_passenger_count
         from {{ ref("int_trips__unioned") }}
@@ -42,8 +45,13 @@ select
     service,
     count(*) filter (where is_valid_trip) as trips,
     count(*) filter (where not is_valid_trip) as flagged_trips,
-    sum(trip_miles) filter (where is_valid_trip) as trip_miles,
     sum(trip_duration_min) filter (where is_valid_trip) as trip_duration_min,
+
+    count(*) filter (where has_distance) as trips_with_distance,
+    sum(trip_miles) filter (where has_distance) as trip_miles,
+    sum(trip_duration_min) filter (
+        where has_distance
+    ) as trip_duration_min_with_distance,
 
     count(*) filter (where has_fare) as trips_with_fare,
     sum(fare_amount) filter (where has_fare) as fare_amount,

@@ -17,3 +17,7 @@ models:
                 values: ["yellow", "green", "fhv", "fhvhv"]
       - name: rows
         data_tests: [not_null]
+      - name: distance_invalid_trips
+        description: >
+          Rows with is_distance_invalid (distance zero or missing, or faster than 80 mph over the trip). A field
+          flag: these trips stay valid, they are only left out of miles. Null for fhv (no distance recorded).

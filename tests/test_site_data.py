@@ -2,11 +2,19 @@
 
 import json
 from datetime import date
+from pathlib import Path
 
 import duckdb
 import pytest
 
-from flag_drop.site_data import monthly_trips, write_json
+from flag_drop.site_data import (
+    EXTRACTS,
+    congestion_hourly,
+    congestion_monthly,
+    congestion_zones,
+    monthly_trips,
+    write_json,
+)
 
 
 @pytest.fixture
@@ -63,3 +71,102 @@ def test_written_file_round_trips(con, tmp_path):
     path = tmp_path / "extracts" / "monthly_trips.json"
     write_json(payload, path)
     assert json.loads(path.read_text()) == payload
+
+
+HOURLY_COLUMNS = (
+    "pickup_month date, pickup_hour tinyint, day_type varchar, pickup_area varchar, dropoff_area varchar, "
+    "service varchar, trips bigint, trips_with_distance bigint, trip_miles double, "
+    "trip_duration_min_with_distance double, trips_with_fare bigint, "
+    "fare_amount double, driver_pay double, cbd_congestion_fee double, cbd_charged_trips bigint"
+)
+
+
+@pytest.fixture
+def story() -> duckdb.DuckDBPyConnection:
+    """A tiny fct_trips_hourly_area: every month of 2024-2025 has one trip, plus rows for each flow."""
+    con = duckdb.connect()
+    con.execute(f"create schema gold; create table gold.fct_trips_hourly_area ({HOURLY_COLUMNS})")
+    filler = [
+        (date(y, m, 1), 3, "weekend", "outside", "outside", "green", 1, 1, 1.0, 3.0, 1, 5.0, None, None, 0)
+        for y in (2024, 2025)
+        for m in range(1, 13)
+    ]
+    rows = [
+        # 2022 is before the monthly series starts.
+        (date(2022, 12, 1), 8, "weekday", "inside", "inside", "yellow", 50, 50, 50.0, 400.0, 50, 600.0, None, None, 0),
+        (date(2025, 1, 1), 8, "weekday", "inside", "inside", "yellow", 10, 9, 10.0, 75.5, 10, 120.4, None, 7.5, 10),
+        (date(2025, 1, 1), 8, "weekday", "outside", "inside", "fhvhv", 20, 20, 80.0, 400.0, 20, 500.0, 350.0, 30.0, 20),
+        (date(2025, 1, 1), 9, "weekday", "boundary", "inside", "fhvhv", 5, 5, 10.0, 60.0, 5, 90.0, 60.0, 7.5, 5),
+        (date(2025, 1, 1), 8, "weekday", "inside", "boundary", "fhvhv", 4, 4, 8.0, 40.0, 4, 60.0, 40.0, 6.0, 4),
+        (date(2025, 1, 1), 8, "weekday", "outside", "unknown", "fhvhv", 3, 3, 9.0, 30.0, 3, 45.0, 30.0, 0.0, 0),
+        (date(2024, 1, 1), 8, "weekday", "outside", "inside", "fhvhv", 7, 7, 28.0, 120.0, 7, 140.0, 100.0, None, 0),
+    ]
+    con.executemany(f"insert into gold.fct_trips_hourly_area values ({', '.join('?' * 15)})", filler + rows)
+    con.execute(
+        "create table gold.fct_trips_daily_zone (pickup_month date, pickup_location_id integer, service varchar, "
+        "trips bigint)"
+    )
+    con.executemany(
+        "insert into gold.fct_trips_daily_zone values (?, ?, ?, ?)",
+        [
+            (date(2024, 3, 1), 161, "yellow", 10),
+            (date(2024, 4, 1), 161, "yellow", 5),
+            (date(2025, 3, 1), 161, "yellow", 12),
+            (date(2025, 3, 1), 161, "fhvhv", 40),  # no 2024 trips -> null before
+            (date(2023, 3, 1), 161, "yellow", 99),  # neither year
+            (date(2025, 3, 1), 264, "yellow", 8),  # unknown zone: no outline
+            (date(2025, 3, 1), None, "yellow", 8),
+        ],
+    )
+    return con
+
+
+def test_congestion_monthly_sums_by_flow(story):
+    payload = congestion_monthly(story)
+    jan = {(r["service"], r["flow"]): r for r in payload["rows"] if r["month"] == "2025-01"}
+
+    assert payload["first_month"] == "2024-01"  # 2022 is cut, 2023 has no rows here
+    assert set(jan) == {
+        ("yellow", "within"),
+        ("fhvhv", "into"),
+        ("fhvhv", "out_of"),
+        ("fhvhv", "elsewhere"),
+        ("green", "elsewhere"),
+    }
+    assert jan["fhvhv", "into"]["trips"] == 25  # outside and boundary pickups both count as into the zone
+    assert jan["fhvhv", "into"]["cbd_fee"] == 38  # 37.5, rounded to whole dollars
+    assert jan["fhvhv", "out_of"]["trips"] == 4  # a boundary dropoff is out of the zone
+    assert jan["yellow", "within"]["trip_minutes"] == 76  # minutes of the trips with a usable distance
+    assert (jan["yellow", "within"]["trips"], jan["yellow", "within"]["trips_with_distance"]) == (10, 9)
+    assert jan["yellow", "within"]["driver_pay"] is None
+
+
+def test_congestion_hourly_compares_full_years(story):
+    payload = congestion_hourly(story)
+    rows = payload["rows"]
+
+    assert (payload["first_month"], payload["last_month"]) == ("2024-01", "2025-12")
+    assert {r["service"] for r in rows} == {"yellow", "fhvhv"}  # green left out
+    assert {r["year"] for r in rows} == {2024, 2025}
+    into_8am = [r for r in rows if (r["year"], r["hour"], r["flow"], r["service"]) == (2025, 8, "into", "fhvhv")]
+    assert [r["trips"] for r in into_8am] == [20]
+
+
+def test_congestion_hourly_refuses_an_incomplete_year(story):
+    story.execute("delete from gold.fct_trips_hourly_area where pickup_month = '2025-12-01'")
+    with pytest.raises(ValueError, match="isn't complete"):
+        congestion_hourly(story)
+
+
+def test_congestion_zones_puts_the_years_side_by_side(story):
+    rows = congestion_zones(story)["rows"]
+    assert rows == [
+        {"location_id": 161, "service": "fhvhv", "trips_before": None, "trips_after": 40},
+        {"location_id": 161, "service": "yellow", "trips_before": 15, "trips_after": 12},
+    ]
+
+
+def test_every_extract_has_a_builder_and_a_deploy_check():
+    check = (Path(__file__).resolve().parents[1] / "tools" / "check_site_extracts.mjs").read_text()
+    for name in EXTRACTS:
+        assert f"site/extracts/{name}" in check

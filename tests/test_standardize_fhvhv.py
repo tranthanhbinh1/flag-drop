@@ -18,6 +18,7 @@ SILVER_TO_RAW = {
     "pickup_ts": "pickup_datetime",
     "dropoff_ts": "dropoff_datetime",
     "base_passenger_fare": "base_passenger_fare",
+    "trip_miles": "trip_miles",
     "hvfhs_license_num": "hvfhs_license_num",
     "shared_request": "shared_request_flag",
     "access_a_ride": "access_a_ride_flag",
@@ -173,6 +174,10 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
         lambda f: {"pickup_ts": datetime(f.year, int(f.month[5:]) - 1, 28, 23, 50), "dropoff_ts": f.ts(1, 0, 5)},
         "is_out_of_period",
     ),
+    # Distance: field flag. The good trip is 2.5 miles in 15 minutes; 25 miles in 15 minutes is 100 mph.
+    ("zero-distance", lambda _: {"trip_miles": 0.0}, "is_distance_invalid"),
+    ("null-distance", lambda _: {"trip_miles": None}, "is_distance_invalid"),
+    ("faster-than-80-mph", lambda _: {"trip_miles": 25.0}, "is_distance_invalid"),
 ]
 
 
@@ -182,7 +187,7 @@ def test_each_rule_sets_only_its_own_flag(layout: Layout, change: Callable[[Layo
     validate_silver(df, SILVER_FHVHV, layout.month)  # flagged rows still meet the contract
     row = df.row(0, named=True)
     assert flags_set(row) == {flag}
-    assert row["is_valid_trip"] is False
+    assert row["is_valid_trip"] is (flag in SILVER_FHVHV.field_flags)
 
 
 def test_rows_are_flagged_not_dropped(layout: Layout):
@@ -202,3 +207,12 @@ def test_yes_no_flags_become_boolean(layout: Layout, raw_value, expected):
 def test_missing_license_fails_the_contract():
     with pytest.raises(ValueError, match="hvfhs_license_num"):
         validate_silver(F2025.run({"hvfhs_license_num": None}), SILVER_FHVHV, F2025.month)
+
+
+def test_80_mph_is_still_a_plausible_distance(layout: Layout):
+    assert layout.run({"trip_miles": 20.0})["is_distance_invalid"].item() is False  # 20 miles in 15 minutes
+
+
+def test_a_non_positive_duration_is_not_also_a_distance_error(layout: Layout):
+    row = layout.run({"dropoff_ts": layout.ts(15, 8, 0)}).row(0, named=True)
+    assert (row["is_non_positive_duration"], row["is_distance_invalid"]) == (True, False)

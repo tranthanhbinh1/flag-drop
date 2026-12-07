@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from .schemas import PARTITION_COLUMN, SILVER_GREEN, month_start
+from .schemas import PARTITION_COLUMN, SILVER_GREEN, distance_invalid, month_start
 
 RENAME = {
     "VendorID": "vendor_id",
@@ -66,6 +66,7 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             (pl.col("trip_duration_min") <= 0).fill_null(True).alias("is_non_positive_duration"),
             (pl.col("pickup_ts").dt.strftime("%Y-%m") != source_month).fill_null(True).alias("is_out_of_period"),
             (~pl.col("passenger_count").is_between(1, 6)).fill_null(True).alias("is_passenger_count_invalid"),
+            distance_invalid("trip_distance"),
             # Without a recorded fare, the total says whether the trip was billed.
             pl.when(pl.col("is_fare_unrecorded"))
             .then(pl.col("total_amount") <= 0)

@@ -2,9 +2,9 @@ from datetime import date
 from pathlib import Path
 
 import polars as pl
-from deltalake import DeltaTable
+from deltalake import DeltaTable, write_deltalake
 
-from flag_drop.utils.delta import ensure_table
+from flag_drop.utils.delta import add_missing_columns, ensure_table
 
 SCHEMA = pl.Schema({"x": pl.Int64, "ds_partition_date": pl.Date})
 
@@ -111,3 +111,18 @@ def test_vacuum_sets_the_retention_on_older_tables(tmp_path: Path):
     write_deltalake(uri, pl.DataFrame(schema=SCHEMA), partition_by=["ds_partition_date"])  # no properties
     vacuum_table(uri)
     assert DeltaTable(uri).metadata().configuration[RETENTION_PROPERTY] == "interval 7 days"
+
+
+def test_missing_columns_are_added_and_old_rows_read_null(tmp_path):
+    uri = str(tmp_path / "t")
+    old = pl.Schema({"a": pl.Int64, "ds": pl.Date})
+    write_deltalake(uri, pl.DataFrame({"a": [1], "ds": [date(2024, 1, 1)]}, schema=old), partition_by=["ds"])
+    contract = pl.Schema({"a": pl.Int64, "flag": pl.Boolean, "ds": pl.Date})
+
+    assert add_missing_columns(uri, contract) == ["flag"]
+    assert add_missing_columns(uri, contract) == []  # already there: nothing to do
+
+    # A partition overwrite with the new column now matches the table (columns are matched by name).
+    pl.DataFrame({"a": [2], "flag": [True], "ds": [date(2024, 2, 1)]}).write_delta(uri, mode="append")
+    rows = pl.read_delta(uri).sort("ds")
+    assert rows["flag"].to_list() == [None, True]

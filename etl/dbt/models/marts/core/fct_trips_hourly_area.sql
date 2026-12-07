@@ -6,12 +6,16 @@
 -- is null or 264). Built for every month, not only since the toll (2025-01-05): the
 -- zone's area is fixed geography, so 2024 can be compared with 2025 on the same terms.
 -- Sums and counts only, with the same denominators as fct_trips_daily_zone:
--- trips             volume, miles, minutes (miles are null for fhv)
+-- trips                volume and minutes
+-- trips_with_distance  miles and minutes per mile (none for fhv)
 -- trips_with_fare   money, CBD-charged count and fhvhv driver_pay
 -- Hours and days are TLC's local pickup times (America/New_York, no time zone stored).
 with
     trips as (
-        select *, is_valid_trip and not coalesce(is_fare_unrecorded, false) as has_fare
+        select
+            *,
+            is_valid_trip and not coalesce(is_fare_unrecorded, false) as has_fare,
+            is_valid_trip and not coalesce(is_distance_invalid, true) as has_distance
         from {{ ref("int_trips__unioned") }}
         where
             {{ partition_window("ds_partition_date") }}
@@ -27,8 +31,13 @@ select
     coalesce(dz.crz_area, 'unknown') as dropoff_area,
     t.service,
     count(*) as trips,
-    sum(t.trip_miles) as trip_miles,
     sum(t.trip_duration_min) as trip_duration_min,
+
+    count(*) filter (where t.has_distance) as trips_with_distance,
+    sum(t.trip_miles) filter (where t.has_distance) as trip_miles,
+    sum(t.trip_duration_min) filter (
+        where t.has_distance
+    ) as trip_duration_min_with_distance,
 
     count(*) filter (where t.has_fare) as trips_with_fare,
     sum(t.fare_amount) filter (where t.has_fare) as fare_amount,

@@ -92,6 +92,7 @@ Y2009 = Layout(
         "pickup_ts": "Trip_Pickup_DateTime",
         "dropoff_ts": "Trip_Dropoff_DateTime",
         "passenger_count": "Passenger_Count",
+        "trip_distance": "Trip_Distance",
         "store_and_fwd": "store_and_forward",
         "payment_type": "Payment_Type",
         "fare_amount": "Fare_Amt",
@@ -147,6 +148,7 @@ Y2010 = Layout(
         "pickup_ts": "pickup_datetime",
         "dropoff_ts": "dropoff_datetime",
         "passenger_count": "passenger_count",
+        "trip_distance": "trip_distance",
         "store_and_fwd": "store_and_fwd_flag",
         "payment_type": "payment_type",
         "fare_amount": "fare_amount",
@@ -204,6 +206,7 @@ Y2024 = Layout(
         "pickup_ts": "tpep_pickup_datetime",
         "dropoff_ts": "tpep_dropoff_datetime",
         "passenger_count": "passenger_count",
+        "trip_distance": "trip_distance",
         "store_and_fwd": "store_and_fwd_flag",
         "fare_amount": "fare_amount",
         "airport_fee": "Airport_fee",
@@ -270,6 +273,10 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ("zero-passengers", lambda _: {"passenger_count": 0}, "is_passenger_count_invalid"),
     ("seven-passengers", lambda _: {"passenger_count": 7}, "is_passenger_count_invalid"),
     ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),  # missing = flagged
+    # Distance: field flag. The good trip is 2.5 miles in 15 minutes; 25 miles in 15 minutes is 100 mph.
+    ("zero-distance", lambda _: {"trip_distance": 0.0}, "is_distance_invalid"),
+    ("null-distance", lambda _: {"trip_distance": None}, "is_distance_invalid"),
+    ("faster-than-80-mph", lambda _: {"trip_distance": 25.0}, "is_distance_invalid"),
 ]
 
 
@@ -429,3 +436,12 @@ def test_legacy_layouts_never_match_the_flex_pattern():
         row = layout_.run({"fare_amount": -4.75}).row(0, named=True)
         assert row["is_fare_unrecorded"] is False
         assert row["is_non_positive_fare"] is True
+
+
+def test_80_mph_is_still_a_plausible_distance(layout: Layout):
+    assert layout.run({"trip_distance": 20.0})["is_distance_invalid"].item() is False  # 20 miles in 15 minutes
+
+
+def test_a_non_positive_duration_is_not_also_a_distance_error(layout: Layout):
+    row = layout.run({"dropoff_ts": layout.ts(15, 8, 0)}).row(0, named=True)
+    assert (row["is_non_positive_duration"], row["is_distance_invalid"]) == (True, False)

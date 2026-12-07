@@ -4,15 +4,17 @@ Silver writes go through Dagster's `DeltaLakePolarsIOManager`, which replaces on
 can open an *existing* table; otherwise (`except Exception: pass` in dagster-deltalake 0.29.31) it does a
 plain overwrite, which on a table another run just created would replace every month.
 
-So each Silver asset calls `ensure_table` before returning its frame to enure correctness when writing.
+So each Silver asset calls `ensure_table` before returning its frame to enure correctness when writing, then
+`add_missing_columns`: a partition overwrite must match the table's schema, so a column added to the contract
+(e.g. a new flag) is added to the table first. Months not yet rerun read it as null.
 
 Every replaced partition leaves its old files in storage until VACUUM (`vacuum_table`, run weekly by the
 `silver_vacuum` job). The retention is a table property, set at creation and on older tables by the job.
 """
 
 import polars as pl
-from deltalake import DeltaTable, write_deltalake
-from deltalake.exceptions import CommitFailedError
+from deltalake import DeltaTable, Schema, write_deltalake
+from deltalake.exceptions import CommitFailedError, DeltaError
 
 # How long a replaced file stays readable: the window to roll back a bad rerun. Nothing else reads old versions.
 RETENTION_PROPERTY = "delta.deletedFileRetentionDuration"
@@ -39,6 +41,29 @@ def ensure_table(
             return False
         raise
     return True
+
+
+def add_missing_columns(uri: str, schema: pl.Schema, storage_options: dict[str, str] | None = None) -> list[str]:
+    """Add the columns of `schema` the table lacks, as nullable; return their names. Never drops or retypes.
+
+    Returns [] when a concurrent run (a backfill writes several months at once) added them first.
+    """
+
+    def lacking() -> pl.Schema:
+        existing = {f.name for f in DeltaTable(uri, storage_options=storage_options).schema().fields}
+        return pl.Schema({name: dtype for name, dtype in schema.items() if name not in existing})
+
+    missing = lacking()
+    if not missing:
+        return []
+    fields = Schema.from_arrow(pl.DataFrame(schema=missing).to_arrow().schema).fields
+    try:
+        DeltaTable(uri, storage_options=storage_options).alter.add_columns(list(fields))
+    except DeltaError:
+        if lacking():
+            raise
+        return []
+    return missing.names()
 
 
 def partition_values(uri: str, column: str, storage_options: dict[str, str] | None = None) -> set[str]:

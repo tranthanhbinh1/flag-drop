@@ -235,7 +235,8 @@ One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `sil
     is not a real, billable trip. `is_valid_trip` = no trip flag set. `<= 0` on purpose: a $0 fare or
     0-minute trip is not a real trip.
   - *field flags* — yellow `is_passenger_count_invalid` (outside 1–6 or missing) and `is_fare_unrecorded`
-    (Flex Fare placeholder money fields) — say one field is unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
+    (Flex Fare placeholder money fields), and yellow/green/fhvhv `is_distance_invalid` (distance zero,
+    missing, or faster than 80 mph over the trip) — say one field is unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
     (`SilverTable.field_flags`).
 - **Missing data counts as invalid.** A flag whose input is null is True (`fill_null(True)`), so flags
   are never null: a trip missing fare/timestamps is never `is_valid_trip`, and a trip missing
@@ -542,12 +543,20 @@ with 2024.
 |---|---|---|
 | 1. Frontend decision | Plain HTML + Observable Plot ([ADR 0001](adr/0001-frontend.md)) | Done 2026-12-07 |
 | 2. Congestion zone seed | `congestion_relief_zone` seed → `stg_taxi_zones.crz_area` (inside / boundary / outside). From the share of same-zone trips charged the CBD fee (fhvhv + yellow, 2025-02..2026-09): 38 zones inside (80–99%), 6 boundary zones at 59th St (13–50%), the rest ≤ 3%. Cross-check on fhvhv: trips touching an inside zone are charged 98–99.6% of the time, outside→outside 1.2% (through-trips) | Done 2026-12-07 |
-| 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Built 2026-12-07; full backfill to run |
-| 4. Site data | `make site-extracts` writes the story's JSON (well under the size budget); simplified taxi-zone TopoJSON (~150 KB) from TLC's zone shapefile, committed under `site/` | To do |
+| 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Done 2026-12-07 (213 months, 336k rows; totals match `fct_trips_daily_zone` for all 598 service-months) |
+| 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Built 2026-12-07; regenerate after the distance fix |
 | 5. Page | `site/congestion/`: trips into the zone 2024 vs 2025 by service; hour-of-day profile; minutes per mile inside the zone; fees paid; fares vs fhvhv driver pay (who absorbed the fee); zone map of the change; caveats (TLC covers taxis and for-hire cars only, not private cars or transit). Linked from the home page | To do |
 | 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
 
 Steps 2–3 don't depend on the frontend and come first.
+
+**Implausible trip distances (found 2026-12-07; fix built, Silver rerun to do).** ~1,000 yellow trips a month
+(0.03%) imply more than 80 mph and carried 40–50% of yellow's miles (a 9-minute Midtown trip recorded as 276,423
+miles); in green 0.3% of trips carried over 80% of the miles; fhvhv ≤ 26 a month. Yellow inside the zone read
+3–5 min/mile, 7–9 without them (fhvhv 6.5–8). Fix: Silver field flag `is_distance_invalid` (decision log). To
+apply: rerun Silver yellow, green and fhvhv for every month (the first run of each adds the column to the
+table), then Gold `fct_trips_daily_zone`, `fct_trips_hourly_area`, `fct_trip_quality_monthly`, then
+`make site-extracts`.
 
 ## 12. Carry-over from `lakehouse`
 
@@ -749,3 +758,12 @@ Steps 2–3 don't depend on the frontend and come first.
   Simpler for this phase: no new tool, and the M1 page and its Workers Builds deploy already work this way.
   Evidence's open-source package hasn't shipped since 2026-02 and Observable Framework has been quiet since
   2026-05; Observable Plot is active and draws the zone choropleth with its `geo` mark.
+- **2026-12-07 — Silver field flag `is_distance_invalid` (yellow, green, fhvhv).** Set when the distance is
+  missing, zero or negative, or implies more than 80 mph over the trip (only tested on positive durations: a
+  non-positive one is already a trip flag). The trip stays valid and is still counted, in trips and revenue;
+  only distance metrics leave it out. Gold: `trips_with_distance` is the denominator for `trip_miles`, and
+  `trip_duration_min_with_distance` the numerator for minutes per mile; `trip_duration_min` stays over every
+  valid trip. fhv records no distance, so `is_distance_invalid` is true for it in `int_trips__unioned`. In
+  Silver rather than Gold so every quality rule lives in one place, like `is_passenger_count_invalid`. Existing
+  tables get the column from the asset (`add_missing_columns`) before the first rerun writes; months not yet
+  rerun read it as null.

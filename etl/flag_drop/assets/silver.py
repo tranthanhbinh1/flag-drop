@@ -18,7 +18,7 @@ from flag_drop.transformation.silver.schemas import (
     flag_rates,
     validate_silver,
 )
-from flag_drop.utils.delta import ensure_table, partition_row_counts, partition_values
+from flag_drop.utils.delta import add_missing_columns, ensure_table, partition_row_counts, partition_values
 from flag_drop.utils.tlc import raw_relpath, tlc_filename
 
 Standardize = Callable[[pl.DataFrame, str, str], pl.DataFrame]  # (raw, 'YYYY-MM', source_file) -> Silver
@@ -101,6 +101,8 @@ def build_silver_asset(
         uri = silver_tables.uri(dataset)
         if ensure_table(uri, table.schema, [PARTITION_COLUMN], silver_tables.storage_options()):
             context.log.info(f"Created Delta table {uri}")
+        elif added := add_missing_columns(uri, table.schema, silver_tables.storage_options()):
+            context.log.info(f"Added columns {added} to {uri}; months not yet rerun read them as null")
         # Before this month is written, so a rerun compares with the month before, not with itself.
         previous_rows = partition_row_counts(uri, PARTITION_COLUMN, silver_tables.storage_options()).get(
             _previous_month_key(month)

@@ -4,8 +4,8 @@
 -- fhv, driver_pay for all but fhvhv). Still includes flagged
 -- trips; marts count
 -- `is_valid_trip` and use
--- field flags (is_passenger_count_invalid, is_fare_unrecorded) only for metrics built
--- on that field.
+-- field flags (is_passenger_count_invalid, is_fare_unrecorded, is_distance_invalid)
+-- only for metrics built on that field.
 select
     service,
     pickup_ts,
@@ -24,6 +24,7 @@ select
     null::double as driver_pay,
     is_passenger_count_invalid,
     is_fare_unrecorded,
+    is_distance_invalid,
     is_out_of_period,
     is_valid_trip,
     ds_partition_date
@@ -49,6 +50,7 @@ select
     null::double as driver_pay,
     is_passenger_count_invalid,
     is_fare_unrecorded,
+    is_distance_invalid,
     is_out_of_period,
     is_valid_trip,
     ds_partition_date
@@ -74,6 +76,7 @@ select
     driver_pay,
     null::boolean as is_passenger_count_invalid,
     false as is_fare_unrecorded,
+    is_distance_invalid,
     is_out_of_period,
     is_valid_trip,
     ds_partition_date
@@ -81,8 +84,9 @@ from {{ ref("stg_silver__fhvhv") }}
 
 union all by name
 
--- No money or distance: is_fare_unrecorded is true for every fhv trip, so marts count
--- them in `trips` and never in fare metrics (trips_with_fare = 0).
+-- No money or distance: is_fare_unrecorded and is_distance_invalid are true for every
+-- fhv trip, so marts count them in `trips` and never in fare or distance metrics
+-- (trips_with_fare = trips_with_distance = 0).
 select
     service,
     pickup_ts,
@@ -101,6 +105,7 @@ select
     null::double as driver_pay,
     null::boolean as is_passenger_count_invalid,
     true as is_fare_unrecorded,
+    true as is_distance_invalid,
     is_out_of_period,
     is_valid_trip,
     ds_partition_date

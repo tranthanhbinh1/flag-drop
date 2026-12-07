@@ -24,6 +24,7 @@ SILVER_TO_RAW = {
     "payment_type": "payment_type",
     "trip_type": "trip_type",
     "passenger_count": "passenger_count",
+    "trip_distance": "trip_distance",
     "fare_amount": "fare_amount",
     "total_amount": "total_amount",
 }
@@ -179,6 +180,10 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ("zero-passengers", lambda _: {"passenger_count": 0}, "is_passenger_count_invalid"),
     ("seven-passengers", lambda _: {"passenger_count": 7}, "is_passenger_count_invalid"),
     ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),  # missing = flagged
+    # Distance: field flag. The good trip is 2.5 miles in 15 minutes; 25 miles in 15 minutes is 100 mph.
+    ("zero-distance", lambda _: {"trip_distance": 0.0}, "is_distance_invalid"),
+    ("null-distance", lambda _: {"trip_distance": None}, "is_distance_invalid"),
+    ("faster-than-80-mph", lambda _: {"trip_distance": 25.0}, "is_distance_invalid"),
 ]
 
 
@@ -239,3 +244,12 @@ def test_rows_are_flagged_not_dropped(layout: Layout):
 @pytest.mark.parametrize(("raw_value", "expected"), [("Y", True), ("N", False), (None, None), ("", None)])
 def test_store_and_fwd_becomes_boolean(layout: Layout, raw_value, expected):
     assert layout.run({"store_and_fwd": raw_value})["store_and_fwd"].item() is expected
+
+
+def test_80_mph_is_still_a_plausible_distance(layout: Layout):
+    assert layout.run({"trip_distance": 20.0})["is_distance_invalid"].item() is False  # 20 miles in 15 minutes
+
+
+def test_a_non_positive_duration_is_not_also_a_distance_error(layout: Layout):
+    row = layout.run({"dropoff_ts": layout.ts(15, 8, 0)}).row(0, named=True)
+    assert (row["is_non_positive_duration"], row["is_distance_invalid"]) == (True, False)

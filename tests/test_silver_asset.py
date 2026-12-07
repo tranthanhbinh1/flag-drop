@@ -196,3 +196,18 @@ def test_a_new_raw_column_is_reported(lake: Path):
     carried = check_results(materialize(lake, "2024-01"))["raw_columns_carried"]
     assert not carried.passed
     assert carried.metadata["dropped_raw_columns"].value == ["new_fee"]
+
+
+def test_a_column_added_to_the_contract_is_added_to_the_table(lake: Path):
+    """Tables written before `is_distance_invalid` existed get it on the next run; other months read null."""
+    upload_raw(lake, Y2009, {})
+    upload_raw(lake, Y2024, {"trip_distance": 0.0})
+    materialize(lake, "2009-01")
+    uri = str(lake / "silver" / "yellow")  # rewritten as it was before the flag existed
+    without_flag = pl.read_delta(uri).drop("is_distance_invalid")
+    without_flag.write_delta(uri, mode="overwrite", delta_write_options={"schema_mode": "overwrite"})
+
+    materialize(lake, "2024-01")
+
+    flags = dict(silver(lake).select("ds_partition_date", "is_distance_invalid").iter_rows())
+    assert flags == {date(2009, 1, 1): None, date(2024, 1, 1): True}

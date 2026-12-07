@@ -15,8 +15,9 @@ Conventions (carried over from the lakehouse `YellowTripsPanderaSchema`):
 Quality flags follow "flag, don't filter": every raw row is kept. There are two kinds:
 - trip flags say the record is not a real, billable trip (non-positive duration or fare, pickup outside
   the file's month). `is_valid_trip` is True only when no trip flag is set; marts count these trips.
-- field flags say one field is unusable (yellow/green `is_passenger_count_invalid`). They don't affect
-  `is_valid_trip`; only metrics built on that field (e.g. passengers per trip) exclude them.
+- field flags say one field is unusable (yellow/green `is_passenger_count_invalid`, `is_distance_invalid`).
+  They don't affect `is_valid_trip`; only metrics built on that field (e.g. passengers per trip, miles,
+  minutes per mile) exclude them.
   Why: yellow Flex Fare trips (`payment_type = 0`, upfront app pricing) never record passenger_count,
   and they grew from ~5% of trips in 2024-01 to ~28% in 2025-06. Excluding them made 2025 volumes look
   falsely low. Decided 2026-11-30.
@@ -88,6 +89,24 @@ class SilverTable:
         return started[-1]
 
 
+# Faster than this over the whole trip, the distance (or the duration) is a recording error: a 9-minute Midtown
+# trip recorded as 276,423 miles. ~1,000 yellow trips a month (0.03%) carried 40-50% of yellow's miles, and 0.3%
+# of green trips over 80% of green's; fhvhv had <= 26 a month (2024-04, 2025-01, 2026-12-07).
+MAX_MPH = 80
+
+
+def distance_invalid(distance: str) -> pl.Expr:
+    """`is_distance_invalid`: a field flag for distance and speed metrics.
+
+    Set when the distance is missing, zero or negative (2.4% of yellow trips 2023-2026 record 0 miles), or
+    implies more than MAX_MPH over the trip. A non-positive duration is already a trip flag, so the speed test
+    only runs on positive durations.
+    """
+    miles, minutes = pl.col(distance), pl.col("trip_duration_min")
+    too_fast = (minutes > 0) & (miles > MAX_MPH * minutes / 60)
+    return ((miles <= 0) | too_fast).fill_null(True).alias("is_distance_invalid")
+
+
 def _flags(*names: str) -> dict[str, pl.DataType]:
     return {name: pl.Boolean() for name in (*names, "is_valid_trip")}
 
@@ -107,6 +126,7 @@ YELLOW_FLAGS = (
     "is_out_of_period",
     "is_passenger_count_invalid",
     "is_fare_unrecorded",
+    "is_distance_invalid",
 )
 
 SILVER_YELLOW = SilverTable(
@@ -115,7 +135,7 @@ SILVER_YELLOW = SilverTable(
     flags=YELLOW_FLAGS,
     # Flex Fare trips (payment_type 0) never record passenger_count, and in 2025 vendor 2 wrote ~2M of them
     # with placeholder money fields (see yellow.py). Real trips either way: counted, kept out of those metrics.
-    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded"),
+    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded", "is_distance_invalid"),
     required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
         {
@@ -166,6 +186,7 @@ GREEN_FLAGS = (
     "is_out_of_period",
     "is_passenger_count_invalid",
     "is_fare_unrecorded",
+    "is_distance_invalid",
 )
 
 SILVER_GREEN = SilverTable(
@@ -174,7 +195,7 @@ SILVER_GREEN = SilverTable(
     flags=GREEN_FLAGS,
     # Same field flags as yellow, different causes (see green.py): from 2018-07 some trips carry no meter details
     # (passenger_count, payment_type, ... all null), and vendor 6 never records a metered fare.
-    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded"),
+    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded", "is_distance_invalid"),
     required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
         {
@@ -248,12 +269,13 @@ SILVER_FHV = SilverTable(
 # Schema versions (verified 2026-11-24):
 #   2019-02  first file; one layout until 2025 apart from dtype drift (location IDs Int64 -> Int32 in 2023-02)
 #   2025-01  + cbd_congestion_fee
-FHVHV_FLAGS = ("is_non_positive_duration", "is_non_positive_fare", "is_out_of_period")
+FHVHV_FLAGS = ("is_non_positive_duration", "is_non_positive_fare", "is_out_of_period", "is_distance_invalid")
 
 SILVER_FHVHV = SilverTable(
     name="silver_fhvhv",
     schema_versions=("2019-02", "2025-01"),
     flags=FHVHV_FLAGS,
+    field_flags=("is_distance_invalid",),
     required=("hvfhs_license_num", "pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
         {
