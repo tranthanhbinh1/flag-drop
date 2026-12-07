@@ -1,0 +1,29 @@
+version: 2
+
+seeds:
+  - name: congestion_relief_zone
+    description: >
+      Taxi zones in the Congestion Relief Zone (MTA congestion pricing, tolled from 2025-01-05: Manhattan at
+      and below 60th St). Zones not listed are outside. TLC zones don't follow the boundary, so it was
+      derived from the fee itself (2026-12-07): the share of trips starting and ending in the same zone
+      that carry a cbd_congestion_fee, valid fhvhv and yellow trips 2025-02..2026-09. `inside`: 80-99%
+      (38 zones, all south of 59th St; the lowest are Battery Park, the Financial District South and the
+      World Trade Center, next to the excluded West Side Highway, FDR Drive and Battery Park Underpass).
+      `boundary`: 13-50% (Lincoln Square East/West, Lenox Hill East/West, Upper East Side South, Central
+      Park): zones whose southern edge is around 59th St, so a strip up to 60th St is inside. Every other zone
+      is at 3% or less.
+    columns:
+      - name: location_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('taxi_zone_lookup')
+                field: '"LocationID"'
+      - name: crz_area
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["inside", "boundary"]

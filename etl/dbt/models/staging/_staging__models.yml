@@ -7,6 +7,15 @@ models:
         data_tests: [unique, not_null]
       - name: borough
         data_tests: [not_null]
+      - name: crz_area
+        description: >
+          inside, boundary or outside the Congestion Relief Zone (Manhattan at and below 60th St, tolled from
+          2025-01-05); from the congestion_relief_zone seed, every other zone is outside.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["inside", "boundary", "outside"]
   - name: stg_silver__yellow
     description: One row per raw yellow trip; `is_valid_trip` marks the ones marts should count.
   - name: stg_silver__green

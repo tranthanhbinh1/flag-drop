@@ -202,7 +202,7 @@ which stays small.
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
 | Serving data | Parquet exports of marts (M1: small JSON extracts committed to `site/extracts/`) | Browser-friendly, cacheable, no backend |
 | Hosting | Cloudflare Workers (static assets) + R2 | Static, no egress fees, free tier likely sufficient; Workers over Pages per Cloudflare's guidance for new projects |
-| Frontend | **Decide at M3** — see §9 | |
+| Frontend | Plain HTML + Observable Plot, one page per story, no build step (ADR 0001) | Simplest thing that fits this phase; the M1 page already works this way |
 
 ### Serving size budget
 
@@ -377,7 +377,7 @@ flag-drop/
       models/ seeds/ macros/ tests/
   tests/                          # pytest: standardize functions, assets, site extracts
   notebooks/                      # Jupyter exploration over Silver/Gold on MinIO (explore.ipynb)
-  site/                           # static site (plain HTML + Observable Plot until the M3 frontend decision)
+  site/                           # static site: plain HTML + Observable Plot (docs/adr/0001-frontend.md)
     extracts/                     # committed, published data the page reads (not under /data)
   tools/check_site_extracts.mjs   # Workers Builds build command: fail if extracts are missing/empty
   deploy/                         # docker-compose.yaml, dagster.yaml, Dockerfile (phase 2)
@@ -397,8 +397,11 @@ flag-drop/
 | Observable Framework | Data loaders, Observable Plot, DuckDB-WASM, flexible | More JS; check project maintenance status before committing |
 | Vite + React + DuckDB-WASM + MapLibre/deck.gl | Full control, most impressive maps | Most work; risk of frontend eating the project |
 
-Recommendation: prototype the congestion-pricing page in Evidence first. Switch only if the map
-interactions the story needs are not achievable. Check each option's release activity at decision time.
+**Decided 2026-12-07: plain HTML + Observable Plot** ([ADR 0001](adr/0001-frontend.md)). The original
+recommendation was to prototype in Evidence first; release activity at decision time turned against it
+(open-source package last shipped 2026-02; Observable Framework quiet since 2026-05), and the M1 page already
+works this way. The zone map is a Plot `geo` mark over simplified taxi-zone outlines. Revisit with a small
+build step (Vite) if hand-written pages stop scaling; MapLibre only for a story that needs a zoomable map.
 
 ## 10. Deployment and CI/CD
 
@@ -480,21 +483,21 @@ CREATE DATABASE dagster OWNER dagster;
 |---|---|---|---|
 | M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green | Done 2026-11-27 |
 | M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
-| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | In progress, see below |
-| M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR |
+| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | Done 2026-12-07, see below |
+| M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | In progress: frontend decided (ADR 0001), see below |
 | M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots |
 | M5 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story |
 
 Keep M1 deliberately small: one dataset pair, two years, end to end to a deployed placeholder
 page beats complete models with no site.
 
-### M2 status (2026-12-04)
+### M2 status (done 2026-12-07)
 
 | Exit criterion | Status |
 |---|---|
 | Compose deployment live | Done (2026-12-01) |
 | All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** done 2026-12-07 (140 months, 812M rows; backfilled and Gold re-synced; zone IDs 0/-1 nulled after the `relationships` test caught them); the site shows green and fhv-as-ride-hail through 2019-01. Bronze is topped up to 2026-09 (fhv 2026-08) |
-| Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
+| Backfill metrics recorded | Done 2026-12-07, below |
 | Asset checks live | Done 2026-12-07: dbt tests (incl. Silver↔Gold reconciliation) plus the Silver checks in §6 (three per partition, a weekly latest-month check). First run: fhv warns, 2026-08 is 3 months behind (TLC hasn't published 2026-09) |
 | Weekly Silver VACUUM job | Done 2026-12-07 (`silver_vacuum`, Sundays 05:00 UTC; OPTIMIZE dropped, see §14 2026-12-07). On 2026-12-07, 265 files (22.4 GB of 114 GB) were unreferenced, all younger than the 7-day retention |
 
@@ -502,6 +505,49 @@ Done 2026-12-04: a Gold run over a window with no Silver rows used to write one 
 (dbt-duckdb `external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which failed `not_null` (seen
 2026-12-01, deleted by hand). `gold_monthly_dbt_assets` now skips dbt when no Silver table has a partition in
 the window (see §14).
+
+#### Backfill metrics (measured 2026-12-07)
+
+Runtimes from the Dagster run history (Compose/Postgres from 2026-12-01; the Bronze download in the phase 1
+SQLite instance). Wall clock is from the first run's start to the last run's end, queueing included; one run
+per month, pools `silver` = 4 and `silver_fhvhv` = 2 in parallel, on the 62 GB homelab box.
+
+| Backfill | Months | Rows | Wall clock | Per month (median / max) |
+|---|---|---|---|---|
+| Bronze download + upload, all datasets (2026-11-24) | 592 | | 16 min | 1 s / 39 s (most files were already local) |
+| Silver yellow + fhvhv together (2026-12-01) | 213 + 92 | 1.86B + 1.67B | 19 min | yellow 11 s / 48 s, fhvhv 13 s / 39 s |
+| Silver green (2026-12-07) | 153 | 84.5M | 7 min | 3 s / 4 s |
+| Bronze + Silver fhv (2026-12-07) | 140 | 812M | 7 min | 6 s / 20 s |
+| Silver fhv rerun 2015-01..2019-01 (zone fix) | 49 | ~770M | 3 min | 7 s / 11 s |
+| Gold `fct_trips_daily_zone`, all months, one run | 213 | | ~110 s | |
+| Gold `fct_trip_quality_monthly`, all months, one run | 213 | | ~25 s | |
+
+So the full Silver history (4.43B rows) rebuilds in about 35 minutes and Gold in about 2 minutes. 2 of 215
+yellow and 2 of 94 fhvhv runs failed in the 2026-12-01 backfill and succeeded on rerun.
+
+| Layer | Size | Notes |
+|---|---|---|
+| Bronze (MinIO `raw`) | 81.9 GB, 598 files | yellow 32.4, fhvhv 41.9, fhv 6.2, green 1.3 |
+| Silver, current version | 96.6 GB, 1,307 files | yellow 39.8, fhvhv 47.2, fhv 7.7, green 1.9; ×1.18 Bronze (flag and lineage columns) |
+| Silver, replaced files awaiting VACUUM | 22.4 GB, 265 files | fhvhv 14.0, fhv 5.6, yellow 2.8; deleted by `silver_vacuum` after 7 days |
+| Gold (MinIO `flag-drop/gold`) | 132 MB, 426 files | `fct_trips_daily_zone` 131.9 MB, `fct_trip_quality_monthly` 0.4 MB |
+| DuckDB file (`data/flag_drop.duckdb`) | 0.5 MB | views and seeds only; marts are external Parquet |
+
+### M3 plan (2026-12-07)
+
+Story 1 (§3): congestion pricing, one year on. The toll started 2025-01-05; compare 2025 (and 2026 so far)
+with 2024.
+
+| Step | What | Status |
+|---|---|---|
+| 1. Frontend decision | Plain HTML + Observable Plot ([ADR 0001](adr/0001-frontend.md)) | Done 2026-12-07 |
+| 2. Congestion zone seed | `congestion_relief_zone` seed → `stg_taxi_zones.crz_area` (inside / boundary / outside). From the share of same-zone trips charged the CBD fee (fhvhv + yellow, 2025-02..2026-09): 38 zones inside (80–99%), 6 boundary zones at 59th St (13–50%), the rest ≤ 3%. Cross-check on fhvhv: trips touching an inside zone are charged 98–99.6% of the time, outside→outside 1.2% (through-trips) | Done 2026-12-07 |
+| 3. Story mart | New Gold mart from 2024-01: month × hour × weekday/weekend × pickup in/out of the zone × dropoff in/out × service, with trips, minutes, miles, fares, CBD fee and (fhvhv) driver pay. Monthly-partitioned like the other marts; reconciles to `fct_trips_daily_zone` | To do |
+| 4. Site data | `make site-extracts` writes the story's JSON (well under the size budget); simplified taxi-zone TopoJSON (~150 KB) from TLC's zone shapefile, committed under `site/` | To do |
+| 5. Page | `site/congestion/`: trips into the zone 2024 vs 2025 by service; hour-of-day profile; minutes per mile inside the zone; fees paid; fares vs fhvhv driver pay (who absorbed the fee); zone map of the change; caveats (TLC covers taxis and for-hire cars only, not private cars or transit). Linked from the home page | To do |
+| 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
+
+Steps 2–3 don't depend on the frontend and come first.
 
 ## 12. Carry-over from `lakehouse`
 
@@ -699,3 +745,7 @@ the window (see §14).
   real risk is a new raw column the standardizer silently drops (today only yellow's 2010 pandas index).
   Thresholds would have flagged only real breaks in the full history (COVID, fhv 2019-02, fhvhv 2019-08's
   11.7% invalid).
+- **2026-12-07 — Frontend: plain HTML + Observable Plot, not Evidence.** See [ADR 0001](adr/0001-frontend.md).
+  Simpler for this phase: no new tool, and the M1 page and its Workers Builds deploy already work this way.
+  Evidence's open-source package hasn't shipped since 2026-02 and Observable Framework has been quiet since
+  2026-05; Observable Plot is active and draws the zone choropleth with its `geo` mark.
