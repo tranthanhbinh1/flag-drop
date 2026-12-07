@@ -67,3 +67,16 @@ def vacuum_table(
     deleted = dt.vacuum(dry_run=False, full=True)
     dt.cleanup_metadata()  # expired _delta_log entries (delta.logRetentionDuration, 30 days by default)
     return deleted
+
+
+def partition_row_counts(uri: str, column: str, storage_options: dict[str, str] | None = None) -> dict[str, int]:
+    """Rows per value of partition column `column` ('2024-01-01' for a Date), from the file stats in the
+    transaction log: no data is read. Empty if the table doesn't exist yet."""
+    if not DeltaTable.is_deltatable(uri, storage_options=storage_options):
+        return {}
+    actions = pl.from_arrow(DeltaTable(uri, storage_options=storage_options).get_add_actions(flatten=True))
+    files = actions.struct.unnest() if isinstance(actions, pl.Series) else actions
+    if files.is_empty():
+        return {}
+    counts = files.group_by(pl.col(f"partition.{column}").cast(pl.String)).agg(pl.col("num_records").sum())
+    return dict(counts.iter_rows())

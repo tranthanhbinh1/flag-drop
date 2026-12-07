@@ -11,7 +11,13 @@ from dagster_deltalake_polars import DeltaLakePolarsIOManager
 
 from flag_drop.assets.gold import dbt_project, gold_assets
 from flag_drop.assets.ingest import raw_assets
-from flag_drop.assets.silver import IO_MANAGER_KEY, silver_assets
+from flag_drop.assets.silver import (
+    IO_MANAGER_KEY,
+    silver_assets,
+    silver_freshness,
+    silver_freshness_checks,
+    silver_freshness_schedule,
+)
 from flag_drop.maintenance import silver_vacuum, silver_vacuum_schedule
 from flag_drop.resources import RawFiles, RawObjectStore, SilverTables, TlcSource
 
@@ -40,8 +46,9 @@ silver_tables = SilverTables(
 
 defs = dg.Definitions(
     assets=[*raw_assets, *silver_assets, *gold_assets],
-    jobs=[silver_vacuum],
-    schedules=[silver_vacuum_schedule],
+    asset_checks=silver_freshness_checks,
+    jobs=[silver_vacuum, silver_freshness],
+    schedules=[silver_vacuum_schedule, silver_freshness_schedule],
     resources={
         "raw_files": RawFiles(data_dir=DATA_DIR),
         IO_MANAGER_KEY: silver_io_manager,

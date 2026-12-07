@@ -64,6 +64,14 @@ RENAME_2011 = {
 # Schema version -> rename map. Versions after 2011-01 only add columns, so they share RENAME_2011.
 RENAMES = {"2009-01": RENAME_2009, "2010-01": RENAME_2010}
 
+# Raw columns that intentionally reach no Silver column (the 2010-02/03 pandas index).
+IGNORED_RAW_COLUMNS = frozenset({"__index_level_0__"})
+
+
+def rename_for(source_month: str) -> dict[str, str]:
+    return RENAMES.get(SILVER_YELLOW.schema_version_for(source_month), RENAME_2011)
+
+
 # 2009-2010 text codes -> TLC data-dictionary ids. Anything else (e.g. 2010 "NA") becomes null.
 # DDS (Digital Dispatch Systems, ~6% of 2009 trips) has no TLC id, and TLC has used 1-7 since 2011, so it gets
 # one from Flag Drop's own range (>= 100) that TLC will not collide with. The Gold vendor seed names it.
@@ -95,7 +103,7 @@ def _decode_legacy(df: pl.DataFrame) -> pl.DataFrame:
 def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.DataFrame:
     version = SILVER_YELLOW.schema_version_for(source_month)
 
-    df = raw.rename(RENAMES.get(version, RENAME_2011), strict=False)
+    df = raw.rename(rename_for(source_month), strict=False)
     if version in RENAMES:
         df = _decode_legacy(df)
     df = df.with_columns(

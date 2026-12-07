@@ -326,10 +326,16 @@ Conventions:
   all commit; racing to *create* the table fails (`CommitFailedError: Protocol changed`), so
   `utils/delta.ensure_table` creates it from the target schema first and treats losing that race as success.
   dbt (DuckDB writer) runs with a pool of 1.
-- Asset checks: row counts vs previous month (anomaly band), share of invalid trips per month,
-  freshness of latest partition, schema fingerprint unchanged within a schema version, Bronze vs Silver row
-  count equality (Silver never drops rows). *Status: only the dbt tests are live as checks (Gold, including
-  the Silver↔Gold reconciliation); the Silver checks listed here are M2 work.*
+- Asset checks (all WARN; the asset itself already fails on a broken contract or a changed row count, so
+  Bronze vs Silver row equality and the Silver schema are guards, not checks). Thresholds and the history they
+  come from: `transformation/silver/checks.py`.
+  - Per Silver partition, computed on each materialization from the frame in memory (`check_specs` with the
+    asset's `partitions_def`, a Dagster preview feature): `raw_columns_carried` (every raw column, after the
+    standardizer's renames, lands in a Silver column; yellow's 2010 pandas index is ignored), `invalid_share`
+    (≤ 5%), `rows_vs_previous_month` (×0.5–×1.75, previous count from the Delta log's file stats).
+  - Per Silver table, weekly (`silver_freshness` job, Mondays 06:00 UTC): `latest_month_recent` (newest month
+    at most 2 months behind last month).
+  - Built 2026-12-07. Months written before then have no partition check results until they are rerun.
 - Sensor/schedule: monthly check of TLC for newly published months → materialize new partitions → rebuild exports.
 - Deployment: see §10 (`dagster dev` first, Docker Compose from M2). The site does not depend on Dagster being up.
 
@@ -489,7 +495,7 @@ page beats complete models with no site.
 | Compose deployment live | Done (2026-12-01) |
 | All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** done 2026-12-07 (140 months, 812M rows; backfilled and Gold re-synced; zone IDs 0/-1 nulled after the `relationships` test caught them); the site shows green and fhv-as-ride-hail through 2019-01. Bronze is topped up to 2026-09 (fhv 2026-08) |
 | Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
-| Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
+| Asset checks live | Done 2026-12-07: dbt tests (incl. Silver↔Gold reconciliation) plus the Silver checks in §6 (three per partition, a weekly latest-month check). First run: fhv warns, 2026-08 is 3 months behind (TLC hasn't published 2026-09) |
 | Weekly Silver VACUUM job | Done 2026-12-07 (`silver_vacuum`, Sundays 05:00 UTC; OPTIMIZE dropped, see §14 2026-12-07). On 2026-12-07, 265 files (22.4 GB of 114 GB) were unreferenced, all younger than the 7-day retention |
 
 Done 2026-12-04: a Gold run over a window with no Silver rows used to write one all-null placeholder row
@@ -685,3 +691,11 @@ the window (see §14).
   removes expired `_delta_log` files, and auto-VACUUM is Databricks predictive optimization. So `silver_vacuum`
   runs weekly (cheap when there is nothing to delete) with the 7-day retention, which leaves time to roll back
   a bad rerun.
+- **2026-12-07 — Silver checks warn, run inline, thresholds from history.** Per-partition checks are computed
+  inside the Silver asset from the frame it already holds (no second read of a 24M-row month), so they run
+  only when a month is (re)written; the weekly `latest_month_recent` covers "nothing new arrived". All are
+  WARN: the hard guarantees (contract, row equality with Bronze) already fail the asset before writing. The
+  plan's "schema fingerprint" became `raw_columns_carried`: the Silver schema is enforced exactly, so the
+  real risk is a new raw column the standardizer silently drops (today only yellow's 2010 pandas index).
+  Thresholds would have flagged only real breaks in the full history (COVID, fhv 2019-02, fhvhv 2019-08's
+  11.7% invalid).

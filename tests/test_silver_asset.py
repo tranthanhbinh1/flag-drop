@@ -1,5 +1,6 @@
 """Run the Silver assets through Dagster: Bronze from a file-backed fake bucket, Silver to a local Delta table."""
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -44,10 +45,12 @@ def upload_raw(
 
 
 ASSETS = {
-    "yellow": build_silver_asset("yellow", SILVER_YELLOW, yellow.standardize),
-    "fhvhv": build_silver_asset("fhvhv", SILVER_FHVHV, fhvhv.standardize),
-    "green": build_silver_asset("green", SILVER_GREEN, green.standardize),
-    "fhv": build_silver_asset("fhv", SILVER_FHV, fhv.standardize),
+    "yellow": build_silver_asset(
+        "yellow", SILVER_YELLOW, yellow.standardize, yellow.rename_for, ignored_raw_columns=yellow.IGNORED_RAW_COLUMNS
+    ),
+    "fhvhv": build_silver_asset("fhvhv", SILVER_FHVHV, fhvhv.standardize, lambda _: fhvhv.RENAME),
+    "green": build_silver_asset("green", SILVER_GREEN, green.standardize, lambda _: green.RENAME),
+    "fhv": build_silver_asset("fhv", SILVER_FHV, fhv.standardize, lambda _: fhv.RENAME),
 }
 
 
@@ -150,3 +153,46 @@ def test_pickup_only_fhv_month_round_trips_through_delta(lake: Path):
     assert df["dropoff_ts"].null_count() == 2
     assert df["is_valid_trip"].to_list() == [True, True]
     assert mat.metadata["rate_is_dropoff_unrecorded"].value == 1.0
+
+
+def check_results(result: dg.ExecuteInProcessResult) -> dict[str, dg.AssetCheckEvaluation]:
+    return {e.check_name: e for e in result.get_asset_check_evaluations()}
+
+
+def test_partition_checks_pass_on_a_normal_month(lake: Path):
+    upload_raw(lake, Y2024, {}, {}, {}, {"fare_amount": -3.0})  # 1 of 4 invalid: over the 5% limit
+    results = check_results(materialize(lake, "2024-01"))
+
+    assert set(results) == {"raw_columns_carried", "invalid_share", "rows_vs_previous_month"}
+    assert results["raw_columns_carried"].passed
+    assert not results["invalid_share"].passed
+    assert results["invalid_share"].severity == dg.AssetCheckSeverity.WARN
+    assert results["invalid_share"].metadata["invalid_share"].value == 0.25
+    assert results["rows_vs_previous_month"].passed  # no previous month in the table
+    assert all(r.partition == "2024-01-01" for r in results.values())
+
+
+def test_rows_are_compared_with_the_previous_month(lake: Path):
+    february = replace(Y2024, month="2024-02")
+    upload_raw(lake, Y2024, *([{}] * 4))
+    upload_raw(lake, february, *([{}] * 10))
+    materialize(lake, "2024-01")
+
+    results = check_results(materialize(lake, "2024-02"))
+    rows = results["rows_vs_previous_month"]
+    assert not rows.passed  # x2.5
+    assert (rows.metadata["previous_month_rows"].value, rows.metadata["ratio"].value) == (4, 2.5)
+
+    upload_raw(lake, february, *([{}] * 5))  # rerun with a corrected file: compared with January, not itself
+    assert check_results(materialize(lake, "2024-02"))["rows_vs_previous_month"].passed
+
+
+def test_a_new_raw_column_is_reported(lake: Path):
+    store = raw_store(lake)
+    path = store.path(store.key(raw_relpath("yellow", Y2024.month)))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Y2024.raw({}).with_columns(pl.lit(1.0).alias("new_fee")).write_parquet(path)
+
+    carried = check_results(materialize(lake, "2024-01"))["raw_columns_carried"]
+    assert not carried.passed
+    assert carried.metadata["dropped_raw_columns"].value == ["new_fee"]
