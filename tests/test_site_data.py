@@ -23,19 +23,30 @@ def con() -> duckdb.DuckDBPyConnection:
             (date(2025, 1, 1), date(2025, 1, 1), "yellow", 10),
             (date(2025, 1, 1), date(2025, 1, 2), "yellow", 15),  # two days -> one month
             (date(2025, 1, 1), date(2025, 1, 1), "fhvhv", 100),
+            (date(2025, 1, 1), date(2025, 1, 1), "green", 7),
+            # fhv is ride-hail through 2019-01 and joins fhvhv's series there; later it's car services.
+            (date(2019, 1, 1), date(2019, 1, 1), "fhv", 20),
+            (date(2019, 2, 1), date(2019, 2, 1), "fhv", 2),
+            (date(2019, 2, 1), date(2019, 2, 1), "fhvhv", 30),
+            (date(2025, 1, 1), date(2025, 1, 1), "fhv", 3),
         ],
     )
     return con
 
 
-def test_monthly_trips_sums_days_into_months(con):
+def test_monthly_trips_sums_days_into_months_by_series(con):
     payload = monthly_trips(con)
     assert payload["rows"] == [
-        {"month": "2025-01", "service": "fhvhv", "trips": 100},
-        {"month": "2025-01", "service": "yellow", "trips": 25},
-        {"month": "2025-02", "service": "yellow", "trips": 5},
+        {"month": "2019-01", "series": "ride_hail", "trips": 20},
+        {"month": "2019-02", "series": "car_service", "trips": 2},
+        {"month": "2019-02", "series": "ride_hail", "trips": 30},
+        {"month": "2025-01", "series": "car_service", "trips": 3},
+        {"month": "2025-01", "series": "green", "trips": 7},
+        {"month": "2025-01", "series": "ride_hail", "trips": 100},
+        {"month": "2025-01", "series": "yellow", "trips": 25},
+        {"month": "2025-02", "series": "yellow", "trips": 5},
     ]
-    assert (payload["first_month"], payload["last_month"]) == ("2025-01", "2025-02")
+    assert (payload["first_month"], payload["last_month"]) == ("2019-01", "2025-02")
 
 
 def test_empty_fact_refuses_to_export():

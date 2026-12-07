@@ -16,21 +16,41 @@ from flag_drop.utils.explore import connect
 SITE_EXTRACTS_DIR = Path(__file__).resolve().parents[2] / "site" / "extracts"
 
 
+# The app companies report in fhv until this month, then move to fhvhv (fhv 23.2M trips in 2019-01 -> 1.7M in
+# 2019-02). Later fhv trips are black cars and car services only (plan decision 2026-12-07).
+FHV_RIDE_HAIL_LAST_MONTH = "2019-01"
+
+
 def monthly_trips(con: duckdb.DuckDBPyConnection) -> dict:
-    """Valid trips per pickup month and service, from the Gold fact (out-of-period trips already excluded)."""
-    rows = con.execute("""
-        select strftime(pickup_month, '%Y-%m') as month, service, sum(trips)::bigint as trips
+    """Valid trips per pickup month and chart series, from the Gold fact (out-of-period trips already excluded).
+
+    Series: `yellow`, `green`, `ride_hail` (fhv through FHV_RIDE_HAIL_LAST_MONTH, then fhvhv) and `car_service`
+    (fhv after that: counted in totals, not charted as ride-hail).
+    """
+    rows = con.execute(
+        """
+        select
+            strftime(pickup_month, '%Y-%m') as month,
+            case
+                when service = 'fhvhv' then 'ride_hail'
+                when service = 'fhv' and month <= $last then 'ride_hail'
+                when service = 'fhv' then 'car_service'
+                else service
+            end as series,
+            sum(trips)::bigint as trips
         from gold.fct_trips_daily_zone
         group by all
-        order by month, service
-    """).fetchall()
+        order by month, series
+        """,
+        {"last": FHV_RIDE_HAIL_LAST_MONTH},
+    ).fetchall()
     if not rows:
         raise ValueError("gold.fct_trips_daily_zone is empty: build Gold before exporting site data")
     return {
         "source": "NYC TLC trip records via Flag Drop Gold (fct_trips_daily_zone)",
         "first_month": rows[0][0],
         "last_month": rows[-1][0],
-        "rows": [{"month": m, "service": s, "trips": t} for m, s, t in rows],
+        "rows": [{"month": m, "series": s, "trips": t} for m, s, t in rows],
     }
 
 
