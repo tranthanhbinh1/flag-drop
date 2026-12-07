@@ -244,7 +244,10 @@ One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `sil
   (`<column> is null`) from "out of range".
 - Standardize logic lives in pure functions (`raw DataFrame → Silver DataFrame`), separate from Dagster,
   with unit tests on small fixtures.
-- Table maintenance: `OPTIMIZE` (compaction) and `VACUUM` as a scheduled Dagster job after backfills.
+- Table maintenance: a weekly `VACUUM` of every Silver table (`silver_vacuum`, §6) deletes data files that
+  replaced versions left behind, once they are older than the table's `delta.deletedFileRetentionDuration`
+  (7 days, set explicitly when `ensure_table` creates the table). No `OPTIMIZE`: each write replaces a whole
+  month in one commit, so partitions hold 1–7 files of ~100 MB and nothing accumulates (see §14, 2026-12-07).
 
 ### Gold (dbt-duckdb, reading Silver)
 
@@ -312,7 +315,9 @@ Conventions:
     `monthly`) are monthly partitions from 2009-01 with a single-run backfill policy.
   - `site_exports`: writes Parquet for each website mart, uploads to R2. *Not built:* M1 uses
     `make site-extracts` (`flag_drop/site_data.py`) to write committed JSON instead (see §14, 2026-12-03).
-  - `silver_maintenance` job: OPTIMIZE + VACUUM per Silver table. *Not built (M2).*
+  - `silver_vacuum` job on a weekly schedule (also run by hand after a backfill): `DeltaTable.vacuum` per
+    Silver table with the table's 7-day retention, then `cleanup_metadata`. Nothing reads old versions (Gold
+    reads the latest), so the 7 days are only a window to roll back a bad rerun. *Not built (M2).*
 - Concurrency: Silver partitions run in parallel (pool `silver`, limit 4; fhvhv in its own pool `silver_fhvhv`,
   limit 2, because one fhvhv month peaks at ~15 GB RSS against ~4 GB for yellow, measured 2026-11-26). Verified 2026-11-26 with
   12 parallel writer processes (delta-rs 1.7, local FS): writes to disjoint partitions of an existing table
@@ -467,7 +472,7 @@ CREATE DATABASE dagster OWNER dagster;
 |---|---|---|---|
 | M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green | Done 2026-11-27 |
 | M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
-| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; OPTIMIZE/VACUUM job | In progress, see below |
+| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | In progress, see below |
 | M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR |
 | M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots |
 | M5 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story |
@@ -480,10 +485,10 @@ page beats complete models with no site.
 | Exit criterion | Status |
 |---|---|
 | Compose deployment live | Done (2026-12-01) |
-| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** standardizer, Silver asset and Gold wiring done 2026-12-07 (all 140 files, 812M rows, pass the contract locally), backfill to run. Bronze is topped up to 2026-09 (fhv 2026-08) |
+| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** done 2026-12-07 (140 months, 812M rows; backfilled and Gold re-synced; zone IDs 0/-1 nulled after the `relationships` test caught them); the site shows green and fhv-as-ride-hail through 2019-01. Bronze is topped up to 2026-09 (fhv 2026-08) |
 | Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
 | Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
-| OPTIMIZE/VACUUM job | To do (`silver_maintenance`) |
+| Weekly Silver VACUUM job | To do (`silver_vacuum`; OPTIMIZE dropped, see §14 2026-12-07). 22.4 GB of 114 GB in Silver was unreferenced on 2026-12-07 |
 
 Done 2026-12-04: a Gold run over a window with no Silver rows used to write one all-null placeholder row
 (dbt-duckdb `external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which failed `not_null` (seen
@@ -669,3 +674,12 @@ the window (see §14).
   The site's ride-hail line is `fhv` up to 2019-01 followed by `fhvhv` from 2019-02, and later `fhv` trips stay
   off it (the site compares taxis with apps). This is a presentation rule: Silver and Gold keep
   `service = 'fhv'` for every month, so nothing upstream changes.
+- **2026-12-07 — Weekly Silver VACUUM; no OPTIMIZE.** Measured on 2026-12-07: Silver partitions hold 1–7 files
+  (median ~100 MB for yellow/fhvhv; green's months are small, one ~3 MB file each), because every write
+  replaces a whole month in one commit; there is nothing for OPTIMIZE to compact. Replaced versions' files,
+  though, stay in MinIO until VACUUM: 22.4 GB of 114 GB (fhvhv 14.0, fhv 5.6, yellow 2.8), growing by a full
+  copy of each month on every rerun. Open-source Delta has no automatic data-file cleanup: table properties
+  only set thresholds (`delta.deletedFileRetentionDuration`), delta-rs's post-commit hook only checkpoints and
+  removes expired `_delta_log` files, and auto-VACUUM is Databricks predictive optimization. So `silver_vacuum`
+  runs weekly (cheap when there is nothing to delete) with the 7-day retention, which leaves time to roll back
+  a bad rerun.
