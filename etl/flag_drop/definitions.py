@@ -12,6 +12,7 @@ from dagster_deltalake_polars import DeltaLakePolarsIOManager
 from flag_drop.assets.gold import dbt_project, gold_assets
 from flag_drop.assets.ingest import raw_assets
 from flag_drop.assets.silver import IO_MANAGER_KEY, silver_assets
+from flag_drop.maintenance import silver_vacuum, silver_vacuum_schedule
 from flag_drop.resources import RawFiles, RawObjectStore, SilverTables, TlcSource
 
 # Set in the Docker image; locally (editable install) default to the repo's data/ directory.
@@ -39,6 +40,8 @@ silver_tables = SilverTables(
 
 defs = dg.Definitions(
     assets=[*raw_assets, *silver_assets, *gold_assets],
+    jobs=[silver_vacuum],
+    schedules=[silver_vacuum_schedule],
     resources={
         "raw_files": RawFiles(data_dir=DATA_DIR),
         IO_MANAGER_KEY: silver_io_manager,

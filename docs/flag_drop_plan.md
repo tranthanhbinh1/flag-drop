@@ -317,7 +317,9 @@ Conventions:
     `make site-extracts` (`flag_drop/site_data.py`) to write committed JSON instead (see §14, 2026-12-03).
   - `silver_vacuum` job on a weekly schedule (also run by hand after a backfill): `DeltaTable.vacuum` per
     Silver table with the table's 7-day retention, then `cleanup_metadata`. Nothing reads old versions (Gold
-    reads the latest), so the 7 days are only a window to roll back a bad rerun. *Not built (M2).*
+    reads the latest), so the 7 days are only a window to roll back a bad rerun. Full mode (`full=True`):
+    delta-rs's default "lite" mode only sees files removed since the last checkpoint. Built 2026-12-07
+    (`flag_drop/maintenance.py`, `utils/delta.vacuum_table`); the schedule starts running on deploy.
 - Concurrency: Silver partitions run in parallel (pool `silver`, limit 4; fhvhv in its own pool `silver_fhvhv`,
   limit 2, because one fhvhv month peaks at ~15 GB RSS against ~4 GB for yellow, measured 2026-11-26). Verified 2026-11-26 with
   12 parallel writer processes (delta-rs 1.7, local FS): writes to disjoint partitions of an existing table
@@ -488,7 +490,7 @@ page beats complete models with no site.
 | All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** done 2026-12-07 (140 months, 812M rows; backfilled and Gold re-synced; zone IDs 0/-1 nulled after the `relationships` test caught them); the site shows green and fhv-as-ride-hail through 2019-01. Bronze is topped up to 2026-09 (fhv 2026-08) |
 | Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
 | Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
-| Weekly Silver VACUUM job | To do (`silver_vacuum`; OPTIMIZE dropped, see §14 2026-12-07). 22.4 GB of 114 GB in Silver was unreferenced on 2026-12-07 |
+| Weekly Silver VACUUM job | Done 2026-12-07 (`silver_vacuum`, Sundays 05:00 UTC; OPTIMIZE dropped, see §14 2026-12-07). On 2026-12-07, 265 files (22.4 GB of 114 GB) were unreferenced, all younger than the 7-day retention |
 
 Done 2026-12-04: a Gold run over a window with no Silver rows used to write one all-null placeholder row
 (dbt-duckdb `external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which failed `not_null` (seen

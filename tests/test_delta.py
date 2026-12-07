@@ -50,3 +50,64 @@ def test_partition_values_lists_months_and_tolerates_a_missing_table(tmp_path: P
         df = pl.DataFrame({"x": [1], "ds_partition_date": [month]}, schema=SCHEMA)
         write_deltalake(uri, df, mode="append")
     assert partition_values(uri, "ds_partition_date") == {"2024-01-01", "2024-02-01"}
+
+
+def _replace_month_twice(uri: str) -> None:
+    from deltalake import write_deltalake
+
+    for rows in (3, 5):
+        df = pl.DataFrame({"x": range(rows), "ds_partition_date": [date(2024, 1, 1)] * rows}, schema=SCHEMA)
+        write_deltalake(uri, df, mode="overwrite", predicate="ds_partition_date = '2024-01-01'")
+
+
+def _data_files(uri: str) -> set[str]:
+    return {str(p.relative_to(uri)) for p in Path(uri).rglob("*.parquet") if "_delta_log" not in p.parts}
+
+
+def test_new_tables_keep_replaced_files_for_seven_days(tmp_path: Path):
+    from flag_drop.utils.delta import RETENTION_PROPERTY
+
+    uri = str(tmp_path / "t")
+    ensure_table(uri, SCHEMA, ["ds_partition_date"])
+    assert DeltaTable(uri).metadata().configuration[RETENTION_PROPERTY] == "interval 7 days"
+
+
+def test_vacuum_keeps_replaced_files_inside_the_retention(tmp_path: Path):
+    from flag_drop.utils.delta import vacuum_table
+
+    uri = str(tmp_path / "t")
+    ensure_table(uri, SCHEMA, ["ds_partition_date"])
+    _replace_month_twice(uri)
+    before = _data_files(uri)
+
+    assert vacuum_table(uri) == []  # the replaced file is minutes old, not 7 days
+    assert _data_files(uri) == before
+    assert pl.read_delta(uri).height == 5
+
+
+def test_vacuum_deletes_only_unreferenced_files_past_the_retention(tmp_path: Path):
+    from flag_drop.utils.delta import RETENTION_PROPERTY, vacuum_table
+
+    uri = str(tmp_path / "t")
+    ensure_table(uri, SCHEMA, ["ds_partition_date"])
+    _replace_month_twice(uri)
+    live = {str(Path(f).relative_to(uri)) for f in DeltaTable(uri).file_uris()}
+    replaced = _data_files(uri) - live
+    assert replaced  # the first write of the month is still in storage
+
+    deleted = vacuum_table(uri, properties={RETENTION_PROPERTY: "interval 0 seconds"})
+
+    assert set(deleted) == replaced
+    assert _data_files(uri) == live
+    assert pl.read_delta(uri).height == 5
+
+
+def test_vacuum_sets_the_retention_on_older_tables(tmp_path: Path):
+    from deltalake import write_deltalake
+
+    from flag_drop.utils.delta import RETENTION_PROPERTY, vacuum_table
+
+    uri = str(tmp_path / "t")
+    write_deltalake(uri, pl.DataFrame(schema=SCHEMA), partition_by=["ds_partition_date"])  # no properties
+    vacuum_table(uri)
+    assert DeltaTable(uri).metadata().configuration[RETENTION_PROPERTY] == "interval 7 days"
