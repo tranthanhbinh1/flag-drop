@@ -24,14 +24,15 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ["yellow", "fhvhv"]
+                values: ["yellow", "green", "fhvhv"]
       - name: trips
         description: Trips with is_valid_trip. Denominator for trip_miles and trip_duration_min.
         data_tests: [not_null]
       - name: trips_with_fare
         description: >
-          Valid trips with a recorded fare: all of them except yellow Flex Fare trips with placeholder money
-          fields (is_fare_unrecorded, ~2M in 2025). Denominator for every money column and for
+          Valid trips with a recorded fare: all of them except is_fare_unrecorded trips (yellow Flex Fare
+          placeholders, ~2M in 2025; green vendor 6, whose fare_amount is a flat placeholder). Denominator for
+          every money column and for
           tipped_trips / cbd_charged_trips.
         data_tests: [not_null]
       - name: flagged_trips
@@ -41,7 +42,7 @@ models:
         data_tests: [not_null]
       - name: trips_with_passenger_count
         description: >
-          Yellow valid trips with a usable passenger_count (1-6). Flex Fare trips have none. Divide
-          `passengers` by this, not by `trips`. Null for fhvhv.
+          Yellow/green valid trips with a usable passenger_count (1-6). Yellow Flex Fare trips and green trips
+          without meter details have none. Divide `passengers` by this, not by `trips`. Null for fhvhv.
       - name: passengers
         description: Sum of passenger_count over trips_with_passenger_count. Null for fhvhv.

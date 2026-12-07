@@ -7,6 +7,7 @@ import dagster as dg
 import polars as pl
 import pytest
 import test_standardize_fhvhv as fhvhv_rows
+import test_standardize_green as green_rows
 from dagster_deltalake import LocalConfig
 from dagster_deltalake_polars import DeltaLakePolarsIOManager
 from fakes import FakeObjectStore
@@ -14,8 +15,8 @@ from test_standardize_yellow import Y2009, Y2024, Layout
 
 from flag_drop.assets.silver import IO_MANAGER_KEY, build_silver_asset
 from flag_drop.resources import SilverTables
-from flag_drop.transformation.silver import fhvhv, yellow
-from flag_drop.transformation.silver.schemas import SILVER_FHVHV, SILVER_YELLOW
+from flag_drop.transformation.silver import fhvhv, green, yellow
+from flag_drop.transformation.silver.schemas import SILVER_FHVHV, SILVER_GREEN, SILVER_YELLOW
 from flag_drop.utils.tlc import raw_relpath
 
 
@@ -29,7 +30,9 @@ def raw_store(lake: Path) -> FakeObjectStore:
     return FakeObjectStore(endpoint_url=str(lake), access_key="k", secret_key="s", bucket="raw")
 
 
-def upload_raw(lake: Path, layout: Layout | fhvhv_rows.Layout, *changes: dict, dataset: str = "yellow") -> None:
+def upload_raw(
+    lake: Path, layout: Layout | fhvhv_rows.Layout | green_rows.Layout, *changes: dict, dataset: str = "yellow"
+) -> None:
     store = raw_store(lake)
     path = store.path(store.key(raw_relpath(dataset, layout.month)))
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,6 +42,7 @@ def upload_raw(lake: Path, layout: Layout | fhvhv_rows.Layout, *changes: dict, d
 ASSETS = {
     "yellow": build_silver_asset("yellow", SILVER_YELLOW, yellow.standardize),
     "fhvhv": build_silver_asset("fhvhv", SILVER_FHVHV, fhvhv.standardize),
+    "green": build_silver_asset("green", SILVER_GREEN, green.standardize),
 }
 
 
@@ -114,3 +118,16 @@ def test_fhvhv_month_is_written_next_to_yellow(lake: Path):
     assert mat.metadata["schema_version"].value == "2025-01"
     assert mat.metadata["rate_is_non_positive_fare"].value == 0.5
     assert silver(lake).height == 1  # yellow untouched
+
+
+def test_green_month_round_trips_through_delta(lake: Path):
+    """The 2019 layout stores codes as Double; Silver must still come back with the contract's dtypes."""
+    upload_raw(lake, green_rows.G2019, {}, {**green_rows.VENDOR_6, "fare_amount": 0.0}, dataset="green")
+
+    [mat] = materialize(lake, "2019-06", dataset="green").asset_materializations_for_node("silver__green")
+
+    df = silver(lake, "green")
+    assert df.schema == SILVER_GREEN.schema
+    assert df["is_valid_trip"].to_list() == [True, True]
+    assert df["is_fare_unrecorded"].to_list() == [False, True]
+    assert mat.metadata["schema_version"].value == "2014-01"

@@ -14,6 +14,6 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ["yellow", "fhvhv"]
+                values: ["yellow", "green", "fhvhv"]
       - name: rows
         data_tests: [not_null]

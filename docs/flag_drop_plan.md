@@ -91,8 +91,8 @@ both (nullable lat/lon and nullable zone IDs in one yellow table). Unifying them
 join of points to taxi zone polygons, done in the Gold layer with the DuckDB `spatial` extension
 (Polars' geo support is not mature enough). This is a deliberate, write-up-worthy engineering problem (v2 scope).
 
-Other known issues to handle: column-name casing drift across years (`Airport_fee` vs `airport_fee`,
-`vendorID` vs `VendorID` in green), type drift (int vs double for IDs/passenger counts), out-of-range
+Other known issues to handle: column-name casing drift across years (`Airport_fee` vs `airport_fee`; the
+`vendorID` vs `VendorID` drift once seen in green is gone from TLC's republished files, checked 2026-12-04), type drift (int vs double for IDs/passenger counts), out-of-range
 timestamps (trips stamped in the wrong month/year), negative fares, zero-duration trips.
 
 Reference data needed (dbt seeds):
@@ -122,6 +122,12 @@ Reference data needed (dbt seeds):
 - **Yellow tips** are card tips only (cash tips aren't recorded); FHVHV tips are in-app. Tip rates are not
   comparable across services as-is.
 - **DDS vendor** exists only in 2009–2010; vendor-share charts over time will show it vanish in 2011.
+- **Green trips without meter details**: from 2018-07 some green trips (mostly vendor 2; ~37–39% in 2020–21,
+  ~16% in 2026) have null passenger_count, payment type, rate code and trip type. They count as trips; green
+  passenger and payment-mix charts have the same denominator caveat as yellow Flex Fare.
+- **Green vendor 6 has no metered fare**: every vendor 6 trip (from 2025-02; ~5% of green trips in 2025, ~10% in
+  2026) has a flat placeholder `fare_amount` ($3.00, $2.90, $0.00, …) and the real money only in `total_amount`.
+  They are flagged `is_fare_unrecorded`: counted as trips, kept out of fare metrics (`trips_with_fare`).
 
 ## 3. Stories (the website)
 
@@ -338,7 +344,7 @@ flag-drop/
       assets/{ingest,silver,gold}.py
       transformation/silver/
         schemas.py                # Silver contracts: pl.Schema, schema versions, validation
-        {yellow,fhvhv}.py         # pure Polars standardize functions + rename maps (green, fhv: M2)
+        {yellow,green,fhvhv}.py   # pure Polars standardize functions + rename maps (fhv: M2)
       utils/                      # TLC download + raw validation, Delta helpers, explore.connect() for notebooks
       site_data.py                # `make site-extracts`: Gold -> site/extracts/*.json
       partitions.py
@@ -465,7 +471,7 @@ page beats complete models with no site.
 | Exit criterion | Status |
 |---|---|
 | Compose deployment live | Done (2026-12-01) |
-| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** standardizer to build, then add to `int_trips__unioned`; **fhv** in scope (decided 2026-12-04, §14), standardizer to build. Bronze is topped up to 2026-09 (fhv 2026-08) |
+| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** standardizer, Silver asset and Gold wiring done 2026-12-04 (all 153 files, 84.5M rows, pass the contract locally), backfill to run; **fhv** in scope (decided 2026-12-04, §14), standardizer to build. Bronze is topped up to 2026-09 (fhv 2026-08) |
 | Backfill metrics recorded | To do: runtime from Dagster run history; Silver, Gold and DuckDB sizes from MinIO |
 | Asset checks live | Partly: dbt tests (incl. Silver↔Gold reconciliation) run as checks; the Silver checks in §6 are not built |
 | OPTIMIZE/VACUUM job | To do (`silver_maintenance`) |
@@ -632,3 +638,11 @@ the window (see §14).
   partitions from the Delta logs (`utils/delta.partition_values`) and skips dbt when none fall in the window
   (dagster-dbt specs are skippable, so the run succeeds with no materializations). A window that is only
   partly empty is fine. Rejected: overriding the vendored materialization (150 lines to own).
+- **2026-12-04 — Green Silver: one rename map, the same two field flags as yellow.** Every green file 2014-01..2026-09
+  has one layout plus added columns (2025-01 `cbd_congestion_fee`, 2026-06 `request_source`); the rest is dtype
+  drift (codes stored as Double 2018-07..2023-01), absorbed by the strict cast. Zone IDs throughout, so no
+  coordinate era. Field flags: `is_passenger_count_invalid` (also covers trips without meter details) and
+  `is_fare_unrecorded` = vendor 6 with null payment_type, whose `fare_amount` is a placeholder; for those rows
+  `is_non_positive_fare` checks `total_amount` instead (refund/void when <= 0). Without that exemption vendor 6's
+  $0.00 placeholders would have marked ~1.2–1.6% of 2026 green trips invalid. Green has no `airport_fee`
+  (null in `int_trips__unioned`).

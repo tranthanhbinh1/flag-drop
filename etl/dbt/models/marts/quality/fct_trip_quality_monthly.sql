@@ -34,6 +34,21 @@ with
             is_non_positive_duration,
             is_non_positive_fare,
             is_out_of_period,
+            is_passenger_count_invalid,
+            passenger_count is null as is_passenger_count_missing,
+            is_fare_unrecorded
+        from {{ ref("stg_silver__green") }}
+        where {{ partition_window("ds_partition_date") }}
+
+        union all by name
+
+        select
+            service,
+            ds_partition_date,
+            is_valid_trip,
+            is_non_positive_duration,
+            is_non_positive_fare,
+            is_out_of_period,
             null::boolean as is_passenger_count_invalid,
             null::boolean as is_passenger_count_missing,
             false as is_fare_unrecorded
@@ -50,12 +65,14 @@ select
     count(*) filter (where is_non_positive_duration) as non_positive_duration_trips,
     count(*) filter (where is_non_positive_fare) as non_positive_fare_trips,
     count(*) filter (where is_out_of_period) as out_of_period_trips,
-    -- yellow only (null for fhvhv)
+    -- taxis only (null for fhvhv, which has no passenger_count)
     case
-        when service = 'yellow' then count(*) filter (where is_passenger_count_invalid)
+        when service in ('yellow', 'green')
+        then count(*) filter (where is_passenger_count_invalid)
     end as passenger_count_invalid_trips,
     case
-        when service = 'yellow' then count(*) filter (where is_passenger_count_missing)
+        when service in ('yellow', 'green')
+        then count(*) filter (where is_passenger_count_missing)
     end as passenger_count_missing_trips,
     count(*) filter (where is_fare_unrecorded) as fare_unrecorded_trips
 from rows

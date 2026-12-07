@@ -14,6 +14,13 @@ sources:
         meta:
           dagster:
             asset_key: ["silver", "yellow"]
+      - name: green
+        description: >
+          Green (street-hail livery) trips, 2014+. Flagged, never filtered. Vendor 6 never records a metered
+          fare (`is_fare_unrecorded`).
+        meta:
+          dagster:
+            asset_key: ["silver", "green"]
       - name: fhvhv
         description: High-volume for-hire trips (Uber, Lyft, Via, Juno), 2019-02+. Flagged, never filtered.
         meta:

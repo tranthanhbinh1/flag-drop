@@ -16,8 +16,9 @@
 -- trips                       volume, miles, minutes (every valid trip)
 -- trips_with_fare             money: fare, tips, tolls, fees and the
 -- tipped/CBD-charged counts. Excludes
--- yellow Flex Fare trips whose fare wasn't recorded (~2M in 2025, is_fare_unrecorded)
--- trips_with_passenger_count  passengers (yellow only; Flex Fare trips never record it)
+-- trips whose fare wasn't recorded (is_fare_unrecorded): yellow Flex Fare placeholders
+-- (~2M in 2025) and every green vendor 6 trip (~10% of green in 2026)
+-- trips_with_passenger_count  passengers (yellow and green; null for fhvhv)
 -- e.g. average fare = fare_amount / trips_with_fare, CBD-charged share =
 -- cbd_charged_trips / trips_with_fare.
 --
@@ -56,7 +57,8 @@ select
 
     -- null for fhvhv (no passenger_count)
     case
-        when service = 'yellow' then count(*) filter (where has_passenger_count)
+        when service in ('yellow', 'green')
+        then count(*) filter (where has_passenger_count)
     end as trips_with_passenger_count,
     sum(passenger_count) filter (where has_passenger_count) as passengers
 from trips

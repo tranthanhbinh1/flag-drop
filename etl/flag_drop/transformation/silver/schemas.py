@@ -15,7 +15,7 @@ Conventions (carried over from the lakehouse `YellowTripsPanderaSchema`):
 Quality flags follow "flag, don't filter": every raw row is kept. There are two kinds:
 - trip flags say the record is not a real, billable trip (non-positive duration or fare, pickup outside
   the file's month). `is_valid_trip` is True only when no trip flag is set; marts count these trips.
-- field flags say one field is unusable (yellow `is_passenger_count_invalid`). They don't affect
+- field flags say one field is unusable (yellow/green `is_passenger_count_invalid`). They don't affect
   `is_valid_trip`; only metrics built on that field (e.g. passengers per trip) exclude them.
   Why: yellow Flex Fare trips (`payment_type = 0`, upfront app pricing) never record passenger_count,
   and they grew from ~5% of trips in 2024-01 to ~28% in 2025-06. Excluding them made 2025 volumes look
@@ -152,6 +152,61 @@ SILVER_YELLOW = SilverTable(
     ),
 )
 
+# --- green ----------------------------------------------------------------------------------------
+#
+# Schema versions (verified against every raw file 2014-01..2026-09 on 2026-12-04):
+#   2014-01  yellow's 2011+ layout with lpep_* timestamps, plus ehail_fee and trip_type, no airport_fee.
+#            TLC republished the early files with zone IDs, so green never has coordinates. Dtype drift only
+#            (codes and passenger_count stored as Double 2018-07..2023-01; all-null columns typed Null).
+#   2025-01  + cbd_congestion_fee
+#   2026-06  + request_source
+GREEN_FLAGS = (
+    "is_non_positive_duration",
+    "is_non_positive_fare",
+    "is_out_of_period",
+    "is_passenger_count_invalid",
+    "is_fare_unrecorded",
+)
+
+SILVER_GREEN = SilverTable(
+    name="silver_green",
+    schema_versions=("2014-01", "2025-01", "2026-06"),
+    flags=GREEN_FLAGS,
+    # Same field flags as yellow, different causes (see green.py): from 2018-07 some trips carry no meter details
+    # (passenger_count, payment_type, ... all null), and vendor 6 never records a metered fare.
+    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded"),
+    required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
+    schema=pl.Schema(
+        {
+            "vendor_id": pl.Int32,
+            "pickup_ts": pl.Datetime("us"),
+            "dropoff_ts": pl.Datetime("us"),
+            "passenger_count": pl.Int32,
+            "trip_distance": pl.Float64,  # miles
+            "rate_code_id": pl.Int32,
+            "store_and_fwd": pl.Boolean,  # raw store_and_fwd_flag 'Y'/'N'
+            "payment_type": pl.Int32,
+            "trip_type": pl.Int32,  # 1 street-hail, 2 dispatch
+            "pickup_location_id": pl.Int32,
+            "dropoff_location_id": pl.Int32,
+            "fare_amount": pl.Float64,
+            "extra": pl.Float64,
+            "mta_tax": pl.Float64,
+            "tip_amount": pl.Float64,
+            "tolls_amount": pl.Float64,
+            "ehail_fee": pl.Float64,  # almost always null (~3k rows ever)
+            "improvement_surcharge": pl.Float64,
+            "congestion_surcharge": pl.Float64,
+            "cbd_congestion_fee": pl.Float64,
+            "total_amount": pl.Float64,
+            "request_source": pl.String,
+            "trip_duration_min": pl.Float64,
+            **_flags(*GREEN_FLAGS),
+            **LINEAGE,
+        }
+    ),
+)
+
 # --- fhvhv ----------------------------------------------------------------------------------------
 #
 # Schema versions (verified 2026-11-24):
@@ -199,7 +254,7 @@ SILVER_FHVHV = SilverTable(
     ),
 )
 
-SILVER_TABLES: dict[str, SilverTable] = {"yellow": SILVER_YELLOW, "fhvhv": SILVER_FHVHV}
+SILVER_TABLES: dict[str, SilverTable] = {"yellow": SILVER_YELLOW, "green": SILVER_GREEN, "fhvhv": SILVER_FHVHV}
 
 
 # --- validation -----------------------------------------------------------------------------------
