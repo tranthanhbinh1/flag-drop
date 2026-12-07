@@ -1,7 +1,7 @@
 -- One row per trip, every service, on the columns the services share. Columns a
 -- service doesn't have
 -- are null (passenger_count for fhvhv, airport_fee for green, money and distance for
--- fhv). Still includes flagged
+-- fhv, driver_pay for all but fhvhv). Still includes flagged
 -- trips; marts count
 -- `is_valid_trip` and use
 -- field flags (is_passenger_count_invalid, is_fare_unrecorded) only for metrics built
@@ -21,6 +21,7 @@ select
     congestion_surcharge,
     airport_fee,
     cbd_congestion_fee,
+    null::double as driver_pay,
     is_passenger_count_invalid,
     is_fare_unrecorded,
     is_out_of_period,
@@ -45,6 +46,7 @@ select
     congestion_surcharge,
     null::double as airport_fee,
     cbd_congestion_fee,
+    null::double as driver_pay,
     is_passenger_count_invalid,
     is_fare_unrecorded,
     is_out_of_period,
@@ -69,6 +71,7 @@ select
     congestion_surcharge,
     airport_fee,
     cbd_congestion_fee,
+    driver_pay,
     null::boolean as is_passenger_count_invalid,
     false as is_fare_unrecorded,
     is_out_of_period,
@@ -95,6 +98,7 @@ select
     null::double as congestion_surcharge,
     null::double as airport_fee,
     null::double as cbd_congestion_fee,
+    null::double as driver_pay,
     null::boolean as is_passenger_count_invalid,
     true as is_fare_unrecorded,
     is_out_of_period,

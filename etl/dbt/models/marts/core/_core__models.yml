@@ -48,3 +48,50 @@ models:
           without meter details have none. Divide `passengers` by this, not by `trips`. Null for fhvhv.
       - name: passengers
         description: Sum of passenger_count over trips_with_passenger_count. Null for fhvhv.
+  - name: fct_trips_hourly_area
+    description: >
+      Valid trips per pickup month, pickup hour, weekday/weekend, pickup and dropoff area relative to the
+      Congestion Relief Zone (inside, boundary, outside, unknown; see stg_taxi_zones.crz_area) and service.
+      Feeds the congestion pricing story; built for every month so pre-toll months compare on the same
+      areas. Same denominators as fct_trips_daily_zone (trips; trips_with_fare for money); driver_pay is
+      fhvhv only. Reconciles with fct_trips_daily_zone per service and month.
+    columns:
+      - name: pickup_month
+        description: First day of the pickup month; the partition column (one Parquet file per month).
+        data_tests: [not_null]
+      - name: pickup_hour
+        description: 0-23, local pickup time.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+                quote: false
+      - name: day_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["weekday", "weekend"]
+      - name: pickup_area
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["inside", "boundary", "outside", "unknown"]
+      - name: dropoff_area
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["inside", "boundary", "outside", "unknown"]
+      - name: service
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["yellow", "green", "fhv", "fhvhv"]
+      - name: trips
+        data_tests: [not_null]
+      - name: driver_pay
+        description: Sum of fhvhv driver_pay over trips_with_fare; null for the other services.
