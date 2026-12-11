@@ -1,6 +1,3 @@
--- FHV trips as Silver publishes them, plus `service`. Base-level records: no fare,
--- distance or passenger count. Until 2019-01 the app companies' trips are here; from
--- 2019-02 they are in fhvhv.
 select
     'fhv' as service,
     dispatching_base_num,

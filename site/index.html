@@ -73,7 +73,7 @@
     content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
     vertical-align: middle; margin-right: 6px; background: var(--swatch);
   }
-  #chart:empty { min-height: 320px; } /* reserve space only until the chart renders */
+  #chart:empty { min-height: 320px; }
   #chart svg { overflow: visible; }
 
   .notes { border-top: 1px solid var(--rule); margin-top: 36px; padding-top: 18px; font-size: 14px; color: var(--muted); }
@@ -121,7 +121,6 @@
 </main>
 
 <script>
-  // Series drawn on the chart; the extract's `car_service` rows only count in totals.
   const SERIES = { yellow: "Yellow taxi", green: "Green taxi", ride_hail: "Uber, Lyft and other apps" };
   const fmtInt = d3.format(",");
   const fmtPct = d3.format(".0%");
@@ -209,7 +208,7 @@
       let pending, lastWidth = document.getElementById("chart").clientWidth;
       new ResizeObserver(([entry]) => {
         const w = Math.round(entry.contentRect.width);
-        if (w === lastWidth) return; // height changes from our own re-render: ignore
+        if (w === lastWidth) return;
         lastWidth = w;
         clearTimeout(pending);
         pending = setTimeout(() => renderChart(rows), 120);

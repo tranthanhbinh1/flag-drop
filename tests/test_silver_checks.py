@@ -1,5 +1,3 @@
-"""Silver check rules (transformation/silver/checks.py) and the weekly latest-month check."""
-
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -16,7 +14,6 @@ from flag_drop.transformation.silver.schemas import SILVER_TABLES, SILVER_YELLOW
 
 
 def test_every_raw_column_of_each_known_layout_is_carried():
-    # Raw column names of 2009-01, 2010-02 (with the pandas index) and 2025-01 yellow files.
     assert checks.dropped_raw_columns(yellow.RENAME_2009, yellow.rename_for("2009-01"), SILVER_YELLOW) == []
     raw_2010 = [*yellow.RENAME_2010, "__index_level_0__"]
     assert (

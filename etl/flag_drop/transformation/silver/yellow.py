@@ -58,13 +58,11 @@ RENAME_2011 = {
     "store_and_fwd_flag": "store_and_fwd",
     "PULocationID": "pickup_location_id",
     "DOLocationID": "dropoff_location_id",
-    "Airport_fee": "airport_fee",  # 2023-02+ spelling
+    "Airport_fee": "airport_fee",
 }
 
-# Schema version -> rename map. Versions after 2011-01 only add columns, so they share RENAME_2011.
 RENAMES = {"2009-01": RENAME_2009, "2010-01": RENAME_2010}
 
-# Raw columns that intentionally reach no Silver column (the 2010-02/03 pandas index).
 IGNORED_RAW_COLUMNS = frozenset({"__index_level_0__"})
 
 
@@ -76,8 +74,8 @@ def rename_for(source_month: str) -> dict[str, str]:
 # DDS (Digital Dispatch Systems, ~6% of 2009 trips) has no TLC id, and TLC has used 1-7 since 2011, so it gets
 # one from Flag Drop's own range (>= 100) that TLC will not collide with. The Gold vendor seed names it.
 VENDOR_DDS = 101
-VENDOR_IDS = {"CMT": 1, "VTS": 2, "DDS": VENDOR_DDS}  # Creative Mobile Technologies, VeriFone (now Curb)
-PAYMENT_TYPES = {  # matched upper-cased; 2009 spells words out, 2010 uses 3-letter codes
+VENDOR_IDS = {"CMT": 1, "VTS": 2, "DDS": VENDOR_DDS}
+PAYMENT_TYPES = {
     "CREDIT": 1, "CRE": 1, "CRD": 1,
     "CASH": 2, "CAS": 2, "CSH": 2,
     "NO CHARGE": 3, "NO": 3, "NOC": 3,
@@ -124,13 +122,11 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             (pl.col("pickup_ts").dt.strftime("%Y-%m") != source_month).fill_null(True).alias("is_out_of_period"),
             (~pl.col("passenger_count").is_between(1, 6)).fill_null(True).alias("is_passenger_count_invalid"),
             distance_invalid("trip_distance"),
-            # A pattern, not a missing value: null inputs mean "no match".
             ((pl.col("payment_type") == 0) & (pl.col("fare_amount") < 0) & (pl.col("total_amount") > 0))
             .fill_null(False)
             .alias("is_fare_unrecorded"),
         )
         .with_columns(
-            # Placeholder fares are an unrecorded fare, not a refunded trip.
             ((pl.col("fare_amount") <= 0).fill_null(True) & ~pl.col("is_fare_unrecorded")).alias(
                 "is_non_positive_fare"
             ),

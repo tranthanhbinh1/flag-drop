@@ -1,16 +1,11 @@
-// Workers Builds build command (production and Preview builds): `node tools/check_site_extracts.mjs`.
-// The site is static, so there's nothing to compile; this only refuses to ship a page without its data
-// (site/extracts/ is written by `make site-extracts` and committed, since builds can't reach MinIO).
 import { readFileSync } from "node:fs";
 
-// Every file flag_drop.site_data.EXTRACTS writes (a test keeps the two lists in step).
 const EXTRACTS = [
   "site/extracts/monthly_trips.json",
   "site/extracts/congestion_monthly.json",
   "site/extracts/congestion_hourly.json",
   "site/extracts/congestion_zones.json",
 ];
-// Written by `make site-zones`, rarely.
 const ZONES = "site/extracts/taxi_zones.geojson";
 
 let failed = false;

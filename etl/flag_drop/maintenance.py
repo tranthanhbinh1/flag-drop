@@ -1,10 +1,3 @@
-"""Silver table maintenance: the weekly `silver_vacuum` job.
-
-Each Silver write replaces a whole month in one commit, so partitions stay at a few ~100 MB files and need no
-OPTIMIZE. What does pile up are the files replaced months leave behind (22.4 GB of 114 GB on 2026-12-07);
-open-source Delta only deletes them on VACUUM. See docs/flag_drop_plan.md §14, 2026-12-07.
-"""
-
 import dagster as dg
 from deltalake import DeltaTable
 
@@ -43,6 +36,6 @@ def silver_vacuum() -> None:
 
 silver_vacuum_schedule = dg.ScheduleDefinition(
     job=silver_vacuum,
-    cron_schedule="0 5 * * 0",  # Sundays 05:00 UTC, outside the hours backfills usually run
+    cron_schedule="0 5 * * 0",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )

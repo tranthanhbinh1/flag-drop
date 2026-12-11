@@ -1,5 +1,3 @@
-"""Dagster resources: local raw files, Silver Delta tables, the MinIO raw bucket, and the TLC download source."""
-
 from pathlib import Path
 
 import boto3

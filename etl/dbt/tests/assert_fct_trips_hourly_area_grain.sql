@@ -1,5 +1,3 @@
--- One row per pickup_month x pickup_hour x day_type x pickup_area x dropoff_area x
--- service.
 select
     pickup_month,
     pickup_hour,

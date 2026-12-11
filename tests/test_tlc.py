@@ -40,7 +40,7 @@ def test_fetch_writes_valid_file_atomically(tmp_path: Path):
     dest = tmp_path / "2024" / "yellow_tripdata_2024-01.parquet"
     assert fetch(client_returning(200, parquet_bytes()), "https://x/f.parquet", dest) is True
     assert inspect_parquet(dest).rows == 3
-    assert list(dest.parent.iterdir()) == [dest]  # no .part left over
+    assert list(dest.parent.iterdir()) == [dest]
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -73,6 +73,6 @@ def test_inspect_rejects_empty_file(tmp_path: Path):
 def test_schema_fingerprint_is_stable_and_schema_sensitive(tmp_path: Path):
     a, b = tmp_path / "a.parquet", tmp_path / "b.parquet"
     a.write_bytes(parquet_bytes(3))
-    pl.DataFrame({"VendorID": [1], "fare_amount": [1]}).write_parquet(b)  # fare as int
+    pl.DataFrame({"VendorID": [1], "fare_amount": [1]}).write_parquet(b)
     assert inspect_parquet(a).schema_fingerprint == inspect_parquet(a).schema_fingerprint
     assert inspect_parquet(a).schema_fingerprint != inspect_parquet(b).schema_fingerprint

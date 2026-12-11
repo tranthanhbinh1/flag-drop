@@ -1,6 +1,3 @@
--- Same valid trips, fare trips, distance trips and CBD fees per service and month as
--- fct_trips_daily_zone: the two marts slice one set of trips differently. Months built
--- in only one of them are skipped, so a partial build still passes.
 {{ config(meta={"dagster": {"ref": {"name": "fct_trips_hourly_area"}}}) }}
 
 with

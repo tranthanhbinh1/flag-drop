@@ -16,7 +16,6 @@ import polars as pl
 from deltalake import DeltaTable, Schema, write_deltalake
 from deltalake.exceptions import CommitFailedError, DeltaError
 
-# How long a replaced file stays readable: the window to roll back a bad rerun. Nothing else reads old versions.
 RETENTION_PROPERTY = "delta.deletedFileRetentionDuration"
 TABLE_PROPERTIES = {RETENTION_PROPERTY: "interval 7 days"}
 
@@ -37,7 +36,7 @@ def ensure_table(
             storage_options=storage_options,
         )
     except CommitFailedError:
-        if DeltaTable.is_deltatable(uri, storage_options=storage_options):  # another writer created it first
+        if DeltaTable.is_deltatable(uri, storage_options=storage_options):
             return False
         raise
     return True
@@ -90,7 +89,7 @@ def vacuum_table(
     if missing:
         dt.alter.set_table_properties(missing)
     deleted = dt.vacuum(dry_run=False, full=True)
-    dt.cleanup_metadata()  # expired _delta_log entries (delta.logRetentionDuration, 30 days by default)
+    dt.cleanup_metadata()
     return deleted
 
 

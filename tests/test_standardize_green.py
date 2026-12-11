@@ -1,10 +1,3 @@
-"""Green standardize on hand-made raw rows: one row per rule, so a failing test names the broken rule.
-
-Runs against three raw layouts: 2014 (Int64 codes, all-null columns typed Null), 2019 (codes and
-passenger_count stored as Double) and 2026-06 (Int32 IDs, + cbd_congestion_fee, + request_source).
-Tests describe changes with Silver column names.
-"""
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -32,7 +25,7 @@ SILVER_TO_RAW = {
 
 @dataclass(frozen=True)
 class Layout:
-    month: str  # GOOD trips start on the 15th at 08:00
+    month: str
     schema: pl.Schema
 
     @property
@@ -68,7 +61,6 @@ class Layout:
             "cbd_congestion_fee": 0.0,
             "request_source": "A",
         }
-        # Only this layout's columns; a column TLC typed Null in this layout holds only nulls.
         return {k: (None if self.schema[k] == pl.Null else v) for k, v in trip.items() if k in self.schema}
 
     def raw(self, *changes: dict) -> pl.DataFrame:
@@ -99,7 +91,7 @@ _RAW_2014 = {
     "total_amount": pl.Float64,
     "payment_type": pl.Int64,
     "trip_type": pl.Float64,
-    "congestion_surcharge": pl.Null,  # not charged until 2019
+    "congestion_surcharge": pl.Null,
 }
 _DOUBLE_CODES = {"RatecodeID": pl.Float64, "passenger_count": pl.Float64, "payment_type": pl.Float64}
 
@@ -171,7 +163,7 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ("dropoff-before-pickup", lambda g: {"dropoff_ts": g.ts(15, 7, 50)}, "is_non_positive_duration"),
     ("zero-fare", lambda _: {"fare_amount": 0.0}, "is_non_positive_fare"),
     ("negative-fare", lambda _: {"fare_amount": -3.0, "total_amount": -5.5}, "is_non_positive_fare"),
-    ("null-fare", lambda _: {"fare_amount": None}, "is_non_positive_fare"),  # missing counts as invalid
+    ("null-fare", lambda _: {"fare_amount": None}, "is_non_positive_fare"),
     (
         "pickup-in-previous-month",
         lambda g: {"pickup_ts": datetime(g.year - 1, 12, 31, 23, 50), "dropoff_ts": g.ts(1, 0, 5)},
@@ -179,8 +171,7 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ),
     ("zero-passengers", lambda _: {"passenger_count": 0}, "is_passenger_count_invalid"),
     ("seven-passengers", lambda _: {"passenger_count": 7}, "is_passenger_count_invalid"),
-    ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),  # missing = flagged
-    # Distance: field flag. The good trip is 2.5 miles in 15 minutes; 25 miles in 15 minutes is 100 mph.
+    ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),
     ("zero-distance", lambda _: {"trip_distance": 0.0}, "is_distance_invalid"),
     ("null-distance", lambda _: {"trip_distance": None}, "is_distance_invalid"),
     ("faster-than-80-mph", lambda _: {"trip_distance": 25.0}, "is_distance_invalid"),
@@ -190,14 +181,13 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
 @pytest.mark.parametrize(("change", "flag"), [(c, f) for _, c, f in RULES], ids=[i for i, _, _ in RULES])
 def test_each_rule_sets_only_its_own_flag(layout: Layout, change: Callable[[Layout], dict], flag: str):
     df = layout.run(change(layout))
-    validate_silver(df, SILVER_GREEN, layout.month)  # flagged rows still meet the contract
+    validate_silver(df, SILVER_GREEN, layout.month)
     row = df.row(0, named=True)
     assert flags_set(row) == {flag}
     assert row["is_valid_trip"] is (flag in SILVER_GREEN.field_flags)
 
 
 def test_trip_without_meter_details_is_valid(layout: Layout):
-    """From 2018-07 some trips have every meter-detail column null; times, zones and money are still there."""
     no_details = {k: None for k in ("passenger_count", "rate_code_id", "payment_type", "trip_type", "store_and_fwd")}
     row = layout.run(no_details).row(0, named=True)
     assert flags_set(row) == {"is_passenger_count_invalid"}
@@ -210,20 +200,15 @@ VENDOR_6 = {"vendor_id": VENDOR_FARE_UNRECORDED, "payment_type": None, "passenge
 @pytest.mark.parametrize(
     ("change", "flags", "valid"),
     [
-        # Flat placeholder fare, real total: a real trip without a recorded fare.
         ({**VENDOR_6, "fare_amount": 3.0, "total_amount": 21.6}, {"is_fare_unrecorded"}, True),
-        # Zero placeholder is not a non-positive fare either: the total decides.
         ({**VENDOR_6, "fare_amount": 0.0, "total_amount": 21.6}, {"is_fare_unrecorded"}, True),
-        # Total <= 0: not billed (refund/void).
         (
             {**VENDOR_6, "fare_amount": 3.0, "total_amount": -21.6},
             {"is_fare_unrecorded", "is_non_positive_fare"},
             False,
         ),
         ({**VENDOR_6, "fare_amount": 3.0, "total_amount": None}, {"is_fare_unrecorded", "is_non_positive_fare"}, False),
-        # Vendor 6 with a payment type would be a normal meter record.
         ({"vendor_id": VENDOR_FARE_UNRECORDED}, set(), True),
-        # Another vendor with the same null payment_type is just a trip without meter details.
         ({"payment_type": None, "fare_amount": 0.0, "total_amount": 21.6}, {"is_non_positive_fare"}, False),
     ],
     ids=["placeholder", "zero-placeholder", "refund", "no-total", "vendor6-with-payment", "other-vendor"],
@@ -247,7 +232,7 @@ def test_store_and_fwd_becomes_boolean(layout: Layout, raw_value, expected):
 
 
 def test_80_mph_is_still_a_plausible_distance(layout: Layout):
-    assert layout.run({"trip_distance": 20.0})["is_distance_invalid"].item() is False  # 20 miles in 15 minutes
+    assert layout.run({"trip_distance": 20.0})["is_distance_invalid"].item() is False
 
 
 def test_a_non_positive_duration_is_not_also_a_distance_error(layout: Layout):

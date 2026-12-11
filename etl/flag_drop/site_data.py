@@ -1,11 +1,3 @@
-"""Export the small, public extracts the static site reads: `make site-extracts`.
-
-The site is deployed by Cloudflare Workers Builds, which can't reach the homelab MinIO, so the extracts are committed
-under site/extracts/, kept apart from the repo-root /data/ (local-only, gitignored). They are small aggregates
-of public TLC data (a few hundred KB in all), safe to publish. Re-run after a Gold backfill and commit the diff;
-the deploy build ships it on the next push to main (and shows it in the branch Preview before that).
-"""
-
 import json
 from pathlib import Path
 
@@ -54,16 +46,10 @@ def monthly_trips(con: duckdb.DuckDBPyConnection) -> dict:
     }
 
 
-# Story 1, congestion pricing: the toll started 2025-01-05, so 2025 is the first tolled year and 2024 the last
-# untolled one (2025-01-01..04, untolled, stay in 2025). Monthly series start a year earlier, to show the trend
-# that was already there.
 BEFORE_YEAR, AFTER_YEAR = 2024, 2025
 CONGESTION_MONTHLY_FROM = "2023-01"
-# The hourly profile only for the services that matter in the zone (green and fhv: < 0.5% of its trips).
 HOURLY_SERVICES = ("yellow", "fhvhv")
 
-# A trip's relation to the congestion relief zone. Boundary zones (59th St, partly charged) count as outside it,
-# like unknown zones; the map shows them apart.
 FLOW = """
     case
         when pickup_area = 'inside' and dropoff_area = 'inside' then 'within'
@@ -110,7 +96,7 @@ def congestion_monthly(con: duckdb.DuckDBPyConnection) -> dict:
             round(sum(trip_duration_min_with_distance))::bigint as trip_minutes,
             sum(trips_with_fare)::bigint as trips_with_fare,
             round(sum(fare_amount))::bigint as fare,
-            round(sum(driver_pay))::bigint as driver_pay,  -- fhvhv only
+            round(sum(driver_pay))::bigint as driver_pay,
             round(sum(cbd_congestion_fee))::bigint as cbd_fee,
             sum(cbd_charged_trips)::bigint as cbd_charged_trips
         from gold.fct_trips_hourly_area
@@ -181,7 +167,6 @@ def congestion_zones(con: duckdb.DuckDBPyConnection) -> dict:
     return _payload("fct_trips_daily_zone", f"{BEFORE_YEAR}-01", f"{AFTER_YEAR}-12", columns, rows)
 
 
-# File name in site/extracts/ -> builder. tools/check_site_extracts.mjs refuses a deploy missing any of them.
 EXTRACTS = {
     "monthly_trips.json": monthly_trips,
     "congestion_monthly.json": congestion_monthly,
@@ -192,7 +177,6 @@ EXTRACTS = {
 
 def write_json(payload: dict, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    # One row per line: readable diffs when a new month lands.
     rows = ",\n    ".join(json.dumps(r, separators=(",", ":")) for r in payload["rows"])
     head = json.dumps({k: v for k, v in payload.items() if k != "rows"}, indent=2)[:-2]
     path.write_text(f'{head},\n  "rows": [\n    {rows}\n  ]\n}}\n')

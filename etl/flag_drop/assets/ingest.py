@@ -1,5 +1,3 @@
-"""Bronze: one raw TLC Parquet file per dataset x month, on local disk and in MinIO."""
-
 from collections.abc import Iterator
 
 import dagster as dg
@@ -20,10 +18,8 @@ def build_raw_asset(dataset: str) -> dg.AssetsDefinition:
         group_name="bronze",
         partitions_def=monthly_partitions(dataset),
         pool="minio_upload",
-        # Downloads from CloudFront occasionally drop mid-stream (connection reset).
         retry_policy=dg.RetryPolicy(max_retries=3, delay=20, backoff=dg.Backoff.EXPONENTIAL),
         kinds={"parquet", "s3"},
-        # A month TLC has not published yet produces no materialization instead of a failure.
         output_required=False,
         description=(
             f"Raw TLC {dataset} trip file for the month. Uses the local copy if present, otherwise "
@@ -46,7 +42,6 @@ def build_raw_asset(dataset: str) -> dg.AssetsDefinition:
                 info, path = inspect_parquet(candidate), candidate
                 break
             except RawFileInvalid as exc:
-                # e.g. an HTTP error page saved as .parquet by an older downloader
                 context.log.warning(f"Ignoring invalid local copy: {exc}")
                 broken.append(str(candidate))
 
@@ -54,7 +49,6 @@ def build_raw_asset(dataset: str) -> dg.AssetsDefinition:
             path = raw_files.landing_path(relpath)
             if not tlc_source.fetch(tlc_filename(dataset, month), path):
                 if broken:
-                    # Retrying cannot fix this; fail now instead of after the retry backoff.
                     raise dg.Failure(
                         description=f"{relpath}: local copy broken and TLC has no file",
                         metadata={"ignored_broken_copies": dg.MetadataValue.json(broken)},

@@ -1,5 +1,3 @@
--- Sub-denominators never exceed trips, fhvhv always has a recorded fare and fhv never
--- has a fare or a distance.
 select *
 from {{ ref("fct_trips_daily_zone") }}
 where

@@ -1,5 +1,3 @@
-"""Run the raw assets through Dagster with file-backed fakes for MinIO and TLC."""
-
 from pathlib import Path
 
 import dagster as dg
@@ -45,7 +43,6 @@ def test_local_file_is_validated_and_uploaded(env):
     assert mat.metadata["dagster/row_count"].value == 5
     assert (s3 / "raw/data/2024/yellow_tripdata_2024-01.parquet").is_file()
 
-    # Second run: same size already in the bucket, so no re-upload.
     [again] = materialize(resources, "2024-01-01").asset_materializations_for_node("raw_yellow")
     assert again.metadata["uploaded"].value is False
 

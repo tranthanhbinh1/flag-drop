@@ -1,11 +1,3 @@
--- One row per trip, every service, on the columns the services share. Columns a
--- service doesn't have
--- are null (passenger_count for fhvhv, airport_fee for green, money and distance for
--- fhv, driver_pay for all but fhvhv). Still includes flagged
--- trips; marts count
--- `is_valid_trip` and use
--- field flags (is_passenger_count_invalid, is_fare_unrecorded, is_distance_invalid)
--- only for metrics built on that field.
 select
     service,
     pickup_ts,
@@ -84,9 +76,6 @@ from {{ ref("stg_silver__fhvhv") }}
 
 union all by name
 
--- No money or distance: is_fare_unrecorded and is_distance_invalid are true for every
--- fhv trip, so marts count them in `trips` and never in fare or distance metrics
--- (trips_with_fare = trips_with_distance = 0).
 select
     service,
     pickup_ts,

@@ -1,12 +1,9 @@
-"""The dbt project as Dagster assets: keys, lineage to Silver, pool. Needs etl/dbt/target/manifest.json
-(`dbt parse`; CI runs it before the tests)."""
-
 import dagster as dg
 
 from flag_drop.definitions import defs
 
 
-def graph():  # the project's real definitions (EnvVars are resolved at run time, not here)
+def graph():
     return defs.resolve_asset_graph()
 
 
@@ -26,7 +23,7 @@ def test_models_and_seeds_are_gold_assets_in_the_duckdb_pool():
     g = graph()
     gold = {k for k in g.get_all_asset_keys() if k.path[0] == "gold"}
     assert key("gold/fct_trips_daily_zone") in gold
-    assert key("gold/taxi_zone_lookup") in gold  # seed
+    assert key("gold/taxi_zone_lookup") in gold
     for k in gold:
         assert g.get(k).group_name == "gold", k
         assert g.get(k).pools == {"duckdb"}, k
@@ -38,7 +35,6 @@ def test_dbt_tests_become_asset_checks():
 
 
 def test_multi_model_reconciliation_test_is_a_check_on_the_fact():
-    """It reads three models; without `dagster.ref` meta dagster-dbt would only run it, never show it."""
     checks = {c.name for c in graph().asset_check_keys if c.asset_key == key("gold/fct_trips_daily_zone")}
     assert "assert_fct_trips_daily_zone_reconciles" in checks
 
@@ -69,14 +65,13 @@ def test_silver_months_between_spans_every_dataset(tmp_path):
 
     silver_month(tmp_path, "yellow", "2024-01-01")
     silver_month(tmp_path, "green", "2024-03-01")
-    tables = SilverTables(root_uri=str(tmp_path))  # fhv, fhvhv: no table yet
+    tables = SilverTables(root_uri=str(tmp_path))
     assert silver_months_between(tables, "2024-01-01", "2024-03-01") == {"2024-01-01"}
     assert silver_months_between(tables, "2024-02-01", "2024-04-01") == {"2024-03-01"}
     assert silver_months_between(tables, "2024-04-01", "2024-05-01") == set()
 
 
 def test_monthly_marts_skip_dbt_for_a_window_without_silver(tmp_path):
-    """dbt-duckdb would write an all-NULL placeholder row for an empty month; the run must not call dbt."""
     from dagster_dbt import DbtCliResource
 
     from flag_drop.assets.gold import dbt_project, gold_monthly_dbt_assets

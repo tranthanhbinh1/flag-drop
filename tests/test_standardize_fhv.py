@@ -1,10 +1,3 @@
-"""FHV standardize on hand-made raw rows: one row per rule, so a failing test names the broken rule.
-
-Runs against three raw dtype variants of the one layout: 2015 (Double zones, Null SR_Flag, pickup-only records
-with the 1989 dropoff sentinel), 2018 (Double SR_Flag) and 2023 (Int64 zones and SR_Flag).
-Tests describe changes with Silver column names.
-"""
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -28,7 +21,7 @@ SILVER_TO_RAW = {
 
 @dataclass(frozen=True)
 class Layout:
-    month: str  # GOOD trips start on the 15th at 08:00
+    month: str
     schema: pl.Schema
 
     @property
@@ -105,7 +98,6 @@ def test_lineage(layout: Layout):
 
 
 def test_pickup_only_record_is_a_valid_trip_without_duration(layout: Layout):
-    """Until 2017-05 bases reported pickups only; the dropoff is a 1989 sentinel."""
     df = layout.run({"dropoff_ts": DROPOFF_SENTINEL})
     validate_silver(df, SILVER_FHV, layout.month)
     row = df.row(0, named=True)
@@ -118,7 +110,6 @@ def test_pickup_only_record_is_a_valid_trip_without_duration(layout: Layout):
 RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ("zero-duration", lambda f: {"dropoff_ts": f.ts(15, 8, 0)}, "is_non_positive_duration"),
     ("dropoff-before-pickup", lambda f: {"dropoff_ts": f.ts(15, 7, 50)}, "is_non_positive_duration"),
-    # Only the sentinel means "not recorded": any other bogus or missing dropoff is still invalid.
     ("other-old-dropoff", lambda _: {"dropoff_ts": datetime(1999, 1, 1)}, "is_non_positive_duration"),
     ("null-dropoff", lambda _: {"dropoff_ts": None}, "is_non_positive_duration"),
     (
@@ -158,7 +149,7 @@ def test_base_numbers_are_stripped(layout: Layout):
 
 def test_shared_ride_position_is_kept():
     assert F2018.run({"sr_flag": 3.0})["sr_flag"].item() == 3
-    assert F2015.run({})["sr_flag"].item() is None  # Null-typed column becomes a typed null
+    assert F2015.run({})["sr_flag"].item() is None
     assert F2015.run({}).schema["sr_flag"] == pl.Int32
 
 

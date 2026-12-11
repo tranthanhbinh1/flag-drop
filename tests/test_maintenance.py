@@ -1,5 +1,3 @@
-"""silver_vacuum end to end on local Delta tables: every existing Silver table is vacuumed, missing ones skipped."""
-
 from pathlib import Path
 
 import dagster as dg
@@ -14,7 +12,6 @@ from flag_drop.utils.delta import RETENTION_PROPERTY
 
 def test_job_vacuums_existing_tables_and_skips_missing_ones(tmp_path: Path):
     tables = SilverTables(root_uri=str(tmp_path))
-    # An older table without the retention property: the job sets it.
     write_deltalake(tables.uri("green"), pl.DataFrame({"x": [1]}))
 
     result = silver_vacuum.execute_in_process(resources={"silver_tables": tables})

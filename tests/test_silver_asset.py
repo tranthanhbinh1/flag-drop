@@ -1,5 +1,3 @@
-"""Run the Silver assets through Dagster: Bronze from a file-backed fake bucket, Silver to a local Delta table."""
-
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -24,7 +22,6 @@ from flag_drop.utils.tlc import raw_relpath
 
 @pytest.fixture
 def lake(tmp_path: Path) -> Path:
-    """Stands in for MinIO: `raw/` is the Bronze bucket, `silver/` the Delta tables."""
     return tmp_path / "lake"
 
 
@@ -79,7 +76,7 @@ def test_month_is_written_with_metadata(lake: Path):
     [mat] = materialize(lake, "2024-01").asset_materializations_for_node("silver__yellow")
 
     df = silver(lake)
-    assert df.schema == SILVER_YELLOW.schema  # Delta round-trip keeps the contract's dtypes
+    assert df.schema == SILVER_YELLOW.schema
     assert df.height == 4
     meta = mat.metadata
     assert meta["raw_uri"].value == "s3://raw/data/2024/yellow_tripdata_2024-01.parquet"
@@ -99,7 +96,7 @@ def test_rerun_replaces_the_month_and_keeps_others(lake: Path):
     materialize(lake, "2009-01")
     materialize(lake, "2024-01")
 
-    upload_raw(lake, Y2024, {})  # the January file changed upstream
+    upload_raw(lake, Y2024, {})
     materialize(lake, "2024-01")
 
     counts = dict(silver(lake).group_by("ds_partition_date").len().iter_rows())
@@ -125,11 +122,10 @@ def test_fhvhv_month_is_written_next_to_yellow(lake: Path):
     assert df["is_valid_trip"].to_list() == [True, False]
     assert mat.metadata["schema_version"].value == "2025-01"
     assert mat.metadata["rate_is_non_positive_fare"].value == 0.5
-    assert silver(lake).height == 1  # yellow untouched
+    assert silver(lake).height == 1
 
 
 def test_green_month_round_trips_through_delta(lake: Path):
-    """The 2019 layout stores codes as Double; Silver must still come back with the contract's dtypes."""
     upload_raw(lake, green_rows.G2019, {}, {**green_rows.VENDOR_6, "fare_amount": 0.0}, dataset="green")
 
     [mat] = materialize(lake, "2019-06", dataset="green").asset_materializations_for_node("silver__green")
@@ -142,7 +138,6 @@ def test_green_month_round_trips_through_delta(lake: Path):
 
 
 def test_pickup_only_fhv_month_round_trips_through_delta(lake: Path):
-    """A 2015 month has no dropoffs at all: an all-null dropoff_ts column must still keep its Datetime type."""
     sentinel = {"dropoff_ts": fhv_rows.DROPOFF_SENTINEL}
     upload_raw(lake, fhv_rows.F2015, sentinel, {**sentinel, "pickup_location_id": None}, dataset="fhv")
 
@@ -160,7 +155,7 @@ def check_results(result: dg.ExecuteInProcessResult) -> dict[str, dg.AssetCheckE
 
 
 def test_partition_checks_pass_on_a_normal_month(lake: Path):
-    upload_raw(lake, Y2024, {}, {}, {}, {"fare_amount": -3.0})  # 1 of 4 invalid: over the 5% limit
+    upload_raw(lake, Y2024, {}, {}, {}, {"fare_amount": -3.0})
     results = check_results(materialize(lake, "2024-01"))
 
     assert set(results) == {"raw_columns_carried", "invalid_share", "rows_vs_previous_month"}
@@ -168,7 +163,7 @@ def test_partition_checks_pass_on_a_normal_month(lake: Path):
     assert not results["invalid_share"].passed
     assert results["invalid_share"].severity == dg.AssetCheckSeverity.WARN
     assert results["invalid_share"].metadata["invalid_share"].value == 0.25
-    assert results["rows_vs_previous_month"].passed  # no previous month in the table
+    assert results["rows_vs_previous_month"].passed
     assert all(r.partition == "2024-01-01" for r in results.values())
 
 
@@ -180,10 +175,10 @@ def test_rows_are_compared_with_the_previous_month(lake: Path):
 
     results = check_results(materialize(lake, "2024-02"))
     rows = results["rows_vs_previous_month"]
-    assert not rows.passed  # x2.5
+    assert not rows.passed
     assert (rows.metadata["previous_month_rows"].value, rows.metadata["ratio"].value) == (4, 2.5)
 
-    upload_raw(lake, february, *([{}] * 5))  # rerun with a corrected file: compared with January, not itself
+    upload_raw(lake, february, *([{}] * 5))
     assert check_results(materialize(lake, "2024-02"))["rows_vs_previous_month"].passed
 
 
@@ -199,11 +194,10 @@ def test_a_new_raw_column_is_reported(lake: Path):
 
 
 def test_a_column_added_to_the_contract_is_added_to_the_table(lake: Path):
-    """Tables written before `is_distance_invalid` existed get it on the next run; other months read null."""
     upload_raw(lake, Y2009, {})
     upload_raw(lake, Y2024, {"trip_distance": 0.0})
     materialize(lake, "2009-01")
-    uri = str(lake / "silver" / "yellow")  # rewritten as it was before the flag existed
+    uri = str(lake / "silver" / "yellow")
     without_flag = pl.read_delta(uri).drop("is_distance_invalid")
     without_flag.write_delta(uri, mode="overwrite", delta_write_options={"schema_mode": "overwrite"})
 

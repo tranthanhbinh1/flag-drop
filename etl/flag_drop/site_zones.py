@@ -1,13 +1,3 @@
-"""Taxi zone outlines for the site's maps: `make site-zones` writes site/extracts/taxi_zones.geojson.
-
-Source: TLC's zone shapefile (263 polygons, NY State Plane Long Island, US feet). DuckDB spatial simplifies each
-zone (SIMPLIFY_FEET, sub-pixel on a city-wide map), reprojects to WGS84 lon/lat and rounds to ~1 m. 98k points
-become ~8k and the file ~210 KB. Each zone keeps its congestion-relief-zone area from the dbt seed, so a page can
-draw the zone without a second file. Rerun only if TLC redraws the zones; commit the result.
-
-GeoJSON, not TopoJSON: it needs no Node tool here and no client library on the page (Plot's geo mark reads it).
-"""
-
 import io
 import json
 import zipfile
@@ -24,13 +14,12 @@ from flag_drop.site_data import SITE_EXTRACTS_DIR
 ZONES_URL = "https://d37ci6vzurychx.cloudfront.net/misc/taxi_zones.zip"
 SEEDS_DIR = Path(__file__).resolve().parents[1] / "dbt" / "seeds"
 SIMPLIFY_FEET = 100
-PRECISION_DEG = 0.00001  # ~1 m
+PRECISION_DEG = 0.00001
 
 Ring = list[list[float]]
 
 
 def _signed_area(ring: Ring) -> float:
-    """Shoelace sum, x = lon, y = lat: positive when the ring runs counter-clockwise."""
     return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(ring, ring[1:], strict=False)) / 2
 
 
@@ -43,13 +32,12 @@ def rewind(geometry: dict) -> dict:
     for polygon in polygons:
         for i, ring in enumerate(polygon):
             exterior = i == 0
-            if (_signed_area(ring) > 0) == exterior:  # counter-clockwise exterior, or clockwise hole
+            if (_signed_area(ring) > 0) == exterior:
                 ring.reverse()
     return geometry
 
 
 def crz_areas() -> dict[int, str]:
-    """location_id -> crz_area, as stg_taxi_zones derives it from the seed (zones not in the seed are outside)."""
     seed = pl.read_csv(SEEDS_DIR / "congestion_relief_zone.csv")
     return dict(zip(seed["location_id"], seed["crz_area"], strict=True))
 
@@ -58,7 +46,7 @@ def zone_features(shapefile: Path, areas: dict[int, str]) -> Iterator[dict]:
     con = duckdb.connect()
     con.install_extension("spatial")
     con.load_extension("spatial")
-    con.execute("set geometry_always_xy = true")  # lon, lat order on output, like GeoJSON
+    con.execute("set geometry_always_xy = true")
     rows = con.execute(
         """
         select
@@ -85,7 +73,6 @@ def zone_features(shapefile: Path, areas: dict[int, str]) -> Iterator[dict]:
 
 
 def write_geojson(features: list[dict], path: Path) -> None:
-    # One feature per line: a redrawn zone shows up as one changed line.
     lines = ",\n".join(json.dumps(f, separators=(",", ":")) for f in features)
     path.write_text(f'{{"type":"FeatureCollection","features":[\n{lines}\n]}}\n')
 

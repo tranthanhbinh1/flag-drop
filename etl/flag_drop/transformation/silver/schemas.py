@@ -42,7 +42,6 @@ PARTITION_COLUMN = "ds_partition_date"
 
 
 def month_start(month: str) -> date:
-    """'YYYY-MM' (how code and Dagster name a month) -> the `ds_partition_date` value stored in Silver."""
     return date(int(month[:4]), int(month[5:7]), 1)
 
 
@@ -51,9 +50,9 @@ LINEAGE = pl.Schema(
         # First day of the raw file's month (not of the pickup); Delta partition column. A Date, not
         # 'YYYY-MM' text, because Dagster's Delta IO manager selects a month by its start date.
         PARTITION_COLUMN: pl.Date,
-        "source_file": pl.String,  # raw filename, e.g. 'yellow_tripdata_2024-01.parquet'
+        "source_file": pl.String,
         "schema_version": pl.String,  # first month of the raw layout this row came from, see schema_versions
-        "ingested_at": pl.Datetime("us", "UTC"),  # when the Silver partition was written
+        "ingested_at": pl.Datetime("us", "UTC"),
     }
 )
 
@@ -111,8 +110,6 @@ def _flags(*names: str) -> dict[str, pl.DataType]:
     return {name: pl.Boolean() for name in (*names, "is_valid_trip")}
 
 
-# --- yellow ---------------------------------------------------------------------------------------
-#
 # Schema versions (verified against every raw file on 2026-11-24):
 #   2009-01  vendor_name, Trip_Pickup_DateTime, Start_Lon/Lat, End_Lon/Lat, Fare_Amt, surcharge, ...
 #   2010-01  vendor_id, pickup_datetime (String!), pickup/dropoff_longitude/latitude, rate_code, ...
@@ -133,8 +130,6 @@ SILVER_YELLOW = SilverTable(
     name="silver_yellow",
     schema_versions=("2009-01", "2010-01", "2011-01", "2023-02", "2025-01", "2026-06"),
     flags=YELLOW_FLAGS,
-    # Flex Fare trips (payment_type 0) never record passenger_count, and in 2025 vendor 2 wrote ~2M of them
-    # with placeholder money fields (see yellow.py). Real trips either way: counted, kept out of those metrics.
     field_flags=("is_passenger_count_invalid", "is_fare_unrecorded", "is_distance_invalid"),
     required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
@@ -145,8 +140,8 @@ SILVER_YELLOW = SilverTable(
             "passenger_count": pl.Int32,
             "trip_distance": pl.Float64,  # miles
             "rate_code_id": pl.Int32,
-            "store_and_fwd": pl.Boolean,  # raw store_and_fwd_flag 'Y'/'N'
-            "payment_type": pl.Int32,  # 2009-2010 text codes (CASH/CRD/...) map to TLC ids
+            "store_and_fwd": pl.Boolean,
+            "payment_type": pl.Int32,
             # Zones (2011+) and coordinates (2009-2010): each version fills one pair, the other is null.
             "pickup_location_id": pl.Int32,
             "dropoff_location_id": pl.Int32,
@@ -155,7 +150,7 @@ SILVER_YELLOW = SilverTable(
             "dropoff_longitude": pl.Float64,
             "dropoff_latitude": pl.Float64,
             "fare_amount": pl.Float64,
-            "extra": pl.Float64,  # 2009 calls it surcharge
+            "extra": pl.Float64,
             "mta_tax": pl.Float64,
             "tip_amount": pl.Float64,
             "tolls_amount": pl.Float64,
@@ -172,8 +167,6 @@ SILVER_YELLOW = SilverTable(
     ),
 )
 
-# --- green ----------------------------------------------------------------------------------------
-#
 # Schema versions (verified against every raw file 2014-01..2026-09 on 2026-12-04):
 #   2014-01  yellow's 2011+ layout with lpep_* timestamps, plus ehail_fee and trip_type, no airport_fee.
 #            TLC republished the early files with zone IDs, so green never has coordinates. Dtype drift only
@@ -193,8 +186,6 @@ SILVER_GREEN = SilverTable(
     name="silver_green",
     schema_versions=("2014-01", "2025-01", "2026-06"),
     flags=GREEN_FLAGS,
-    # Same field flags as yellow, different causes (see green.py): from 2018-07 some trips carry no meter details
-    # (passenger_count, payment_type, ... all null), and vendor 6 never records a metered fare.
     field_flags=("is_passenger_count_invalid", "is_fare_unrecorded", "is_distance_invalid"),
     required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
     schema=pl.Schema(
@@ -205,7 +196,7 @@ SILVER_GREEN = SilverTable(
             "passenger_count": pl.Int32,
             "trip_distance": pl.Float64,  # miles
             "rate_code_id": pl.Int32,
-            "store_and_fwd": pl.Boolean,  # raw store_and_fwd_flag 'Y'/'N'
+            "store_and_fwd": pl.Boolean,
             "payment_type": pl.Int32,
             "trip_type": pl.Int32,  # 1 street-hail, 2 dispatch
             "pickup_location_id": pl.Int32,
@@ -215,7 +206,7 @@ SILVER_GREEN = SilverTable(
             "mta_tax": pl.Float64,
             "tip_amount": pl.Float64,
             "tolls_amount": pl.Float64,
-            "ehail_fee": pl.Float64,  # almost always null (~3k rows ever)
+            "ehail_fee": pl.Float64,
             "improvement_surcharge": pl.Float64,
             "congestion_surcharge": pl.Float64,
             "cbd_congestion_fee": pl.Float64,
@@ -228,8 +219,6 @@ SILVER_GREEN = SilverTable(
     ),
 )
 
-# --- fhv ------------------------------------------------------------------------------------------
-#
 # Schema versions (verified against every raw file 2015-01..2026-08 on 2026-12-07):
 #   2015-01  one layout throughout: dispatching_base_num, pickup_datetime, dropOff_datetime, PUlocationID,
 #            DOlocationID, SR_Flag, Affiliated_base_number. Dtype drift only (location IDs Double/Int64, SR_Flag
@@ -243,7 +232,6 @@ SILVER_FHV = SilverTable(
     name="silver_fhv",
     schema_versions=("2015-01",),
     flags=FHV_FLAGS,
-    # Bases didn't have to report dropoffs before 2017-06: a real trip whose duration is unknown.
     field_flags=("is_dropoff_unrecorded",),
     # dropoff_ts and trip_duration_min are null when the dropoff wasn't recorded.
     required=("pickup_ts",),
@@ -264,8 +252,6 @@ SILVER_FHV = SilverTable(
     ),
 )
 
-# --- fhvhv ----------------------------------------------------------------------------------------
-#
 # Schema versions (verified 2026-11-24):
 #   2019-02  first file; one layout until 2025 apart from dtype drift (location IDs Int64 -> Int32 in 2023-02)
 #   2025-01  + cbd_congestion_fee
@@ -299,7 +285,6 @@ SILVER_FHVHV = SilverTable(
             "cbd_congestion_fee": pl.Float64,
             "tips": pl.Float64,
             "driver_pay": pl.Float64,
-            # raw *_flag columns 'Y'/'N' -> Boolean (null when blank)
             "shared_request": pl.Boolean,
             "shared_match": pl.Boolean,
             "access_a_ride": pl.Boolean,
@@ -318,9 +303,6 @@ SILVER_TABLES: dict[str, SilverTable] = {
     "fhv": SILVER_FHV,
     "fhvhv": SILVER_FHVHV,
 }
-
-
-# --- validation -----------------------------------------------------------------------------------
 
 
 class SilverValidationError(ValueError):
@@ -352,7 +334,6 @@ def validate_silver(df: pl.DataFrame, table: SilverTable, source_month: str) -> 
             problems.append(f"wrong dtypes {wrong}")
         if not (missing or extra or wrong):
             problems.append("column order differs from the table schema")
-        # Row checks below assume the right columns; stop here.
         raise SilverValidationError(table.name, problems)
 
     version = table.schema_version_for(source_month)

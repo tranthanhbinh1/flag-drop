@@ -26,7 +26,6 @@ FILLERS: dict[pl.DataType | type[pl.DataType], object] = {
 
 
 def valid_frame(table: SilverTable, month: str = "2024-01", rows: int = 2) -> pl.DataFrame:
-    """A frame that satisfies the contract: filler values, valid trips, correct lineage."""
     row = {name: FILLERS[dtype] for name, dtype in table.schema.items()}
     row |= {
         "ds_partition_date": month_start(month),
@@ -81,7 +80,7 @@ def test_row_level_problems_are_all_reported():
     df = valid_frame(SILVER_FHVHV, rows=3).with_columns(
         pl.when(pl.int_range(pl.len()) == 0).then(None).otherwise(pl.col("pickup_ts")).alias("pickup_ts"),
         pl.lit(date(2024, 2, 1)).alias("ds_partition_date"),
-        pl.lit(True).alias("is_non_positive_duration"),  # flag set but is_valid_trip still True
+        pl.lit(True).alias("is_non_positive_duration"),
     )
     with pytest.raises(SilverValidationError) as exc:
         validate_silver(df, SILVER_FHVHV, "2024-01")
@@ -110,7 +109,6 @@ def test_flag_rates():
 
 
 def test_field_flags_do_not_affect_is_valid_trip():
-    """A trip with only a field flag (no passenger_count) is still a valid trip, and must be marked so."""
     assert SILVER_YELLOW.trip_flags == ("is_non_positive_duration", "is_non_positive_fare", "is_out_of_period")
     flagged = valid_frame(SILVER_YELLOW).with_columns(pl.lit(True).alias("is_passenger_count_invalid"))
     validate_silver(flagged, SILVER_YELLOW, "2024-01")

@@ -1,7 +1,3 @@
--- Green trips as Silver publishes them, plus `service`. Same names as yellow where the
--- meaning is the same, so intermediate/ can union the services column for column.
--- Green has no airport_fee and never had coordinates (TLC republished 2014+ with
--- zones).
 select
     'green' as service,
     vendor_id,

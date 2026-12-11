@@ -32,10 +32,8 @@ RENAME = {
     "SR_Flag": "sr_flag",
 }
 
-# What pickup-only records (2015-01..2017-05) put in dropOff_datetime.
 DROPOFF_SENTINEL = datetime(1989, 1, 1)
 
-# Zone IDs below 1 (0, -1) mean "unknown zone".
 ZONE_COLUMNS = ("pickup_location_id", "dropoff_location_id")
 
 
@@ -53,7 +51,6 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
         df.with_columns(
             pl.col("dispatching_base_num", "affiliated_base_num").str.strip_chars(),
             *(pl.when(pl.col(c) >= 1).then(pl.col(c)).alias(c) for c in ZONE_COLUMNS),
-            # A pattern, not a missing value: null inputs mean "no match".
             (pl.col("dropoff_ts") == DROPOFF_SENTINEL).fill_null(False).alias("is_dropoff_unrecorded"),
         )
         .with_columns(
@@ -63,7 +60,6 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             ((pl.col("dropoff_ts") - pl.col("pickup_ts")).dt.total_microseconds() / 60e6).alias("trip_duration_min"),
         )
         .with_columns(
-            # A duration we know wasn't recorded can't be non-positive; any other missing dropoff still counts.
             ((pl.col("trip_duration_min") <= 0).fill_null(True) & ~pl.col("is_dropoff_unrecorded")).alias(
                 "is_non_positive_duration"
             ),

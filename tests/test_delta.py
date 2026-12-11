@@ -16,7 +16,7 @@ def test_creates_an_empty_partitioned_table_once(tmp_path: Path):
     assert ensure_table(uri, SCHEMA, ["ds_partition_date"]) is False
 
     dt = DeltaTable(uri)
-    assert dt.version() == 0  # the second call did not commit anything
+    assert dt.version() == 0
     assert dt.metadata().partition_columns == ["ds_partition_date"]
     df = pl.read_delta(uri)
     assert df.schema == SCHEMA
@@ -24,7 +24,6 @@ def test_creates_an_empty_partitioned_table_once(tmp_path: Path):
 
 
 def test_table_accepts_a_date_partition_overwrite(tmp_path: Path):
-    """The write the IO manager does after ensure_table: predicate on the partition's start date."""
     from deltalake import write_deltalake
 
     uri = str(tmp_path / "t")
@@ -45,7 +44,7 @@ def test_partition_values_lists_months_and_tolerates_a_missing_table(tmp_path: P
     uri = str(tmp_path / "t")
     assert partition_values(uri, "ds_partition_date") == set()
     ensure_table(uri, SCHEMA, ["ds_partition_date"])
-    assert partition_values(uri, "ds_partition_date") == set()  # created but empty
+    assert partition_values(uri, "ds_partition_date") == set()
     for month in (date(2024, 1, 1), date(2024, 2, 1)):
         df = pl.DataFrame({"x": [1], "ds_partition_date": [month]}, schema=SCHEMA)
         write_deltalake(uri, df, mode="append")
@@ -80,7 +79,7 @@ def test_vacuum_keeps_replaced_files_inside_the_retention(tmp_path: Path):
     _replace_month_twice(uri)
     before = _data_files(uri)
 
-    assert vacuum_table(uri) == []  # the replaced file is minutes old, not 7 days
+    assert vacuum_table(uri) == []
     assert _data_files(uri) == before
     assert pl.read_delta(uri).height == 5
 
@@ -93,7 +92,7 @@ def test_vacuum_deletes_only_unreferenced_files_past_the_retention(tmp_path: Pat
     _replace_month_twice(uri)
     live = {str(Path(f).relative_to(uri)) for f in DeltaTable(uri).file_uris()}
     replaced = _data_files(uri) - live
-    assert replaced  # the first write of the month is still in storage
+    assert replaced
 
     deleted = vacuum_table(uri, properties={RETENTION_PROPERTY: "interval 0 seconds"})
 
@@ -108,7 +107,7 @@ def test_vacuum_sets_the_retention_on_older_tables(tmp_path: Path):
     from flag_drop.utils.delta import RETENTION_PROPERTY, vacuum_table
 
     uri = str(tmp_path / "t")
-    write_deltalake(uri, pl.DataFrame(schema=SCHEMA), partition_by=["ds_partition_date"])  # no properties
+    write_deltalake(uri, pl.DataFrame(schema=SCHEMA), partition_by=["ds_partition_date"])
     vacuum_table(uri)
     assert DeltaTable(uri).metadata().configuration[RETENTION_PROPERTY] == "interval 7 days"
 
@@ -120,9 +119,8 @@ def test_missing_columns_are_added_and_old_rows_read_null(tmp_path):
     contract = pl.Schema({"a": pl.Int64, "flag": pl.Boolean, "ds": pl.Date})
 
     assert add_missing_columns(uri, contract) == ["flag"]
-    assert add_missing_columns(uri, contract) == []  # already there: nothing to do
+    assert add_missing_columns(uri, contract) == []
 
-    # A partition overwrite with the new column now matches the table (columns are matched by name).
     pl.DataFrame({"a": [2], "flag": [True], "ds": [date(2024, 2, 1)]}).write_delta(uri, mode="append")
     rows = pl.read_delta(uri).sort("ds")
     assert rows["flag"].to_list() == [None, True]

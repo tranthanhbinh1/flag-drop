@@ -1,5 +1,3 @@
-"""Site extract on a tiny in-memory Gold fact: grouping, ordering, and a file that parses back."""
-
 import json
 from datetime import date
 from pathlib import Path
@@ -29,10 +27,9 @@ def con() -> duckdb.DuckDBPyConnection:
         [
             (date(2025, 2, 1), date(2025, 2, 3), "yellow", 5),
             (date(2025, 1, 1), date(2025, 1, 1), "yellow", 10),
-            (date(2025, 1, 1), date(2025, 1, 2), "yellow", 15),  # two days -> one month
+            (date(2025, 1, 1), date(2025, 1, 2), "yellow", 15),
             (date(2025, 1, 1), date(2025, 1, 1), "fhvhv", 100),
             (date(2025, 1, 1), date(2025, 1, 1), "green", 7),
-            # fhv is ride-hail through 2019-01 and joins fhvhv's series there; later it's car services.
             (date(2019, 1, 1), date(2019, 1, 1), "fhv", 20),
             (date(2019, 2, 1), date(2019, 2, 1), "fhv", 2),
             (date(2019, 2, 1), date(2019, 2, 1), "fhvhv", 30),
@@ -83,7 +80,6 @@ HOURLY_COLUMNS = (
 
 @pytest.fixture
 def story() -> duckdb.DuckDBPyConnection:
-    """A tiny fct_trips_hourly_area: every month of 2024-2025 has one trip, plus rows for each flow."""
     con = duckdb.connect()
     con.execute(f"create schema gold; create table gold.fct_trips_hourly_area ({HOURLY_COLUMNS})")
     filler = [
@@ -92,7 +88,6 @@ def story() -> duckdb.DuckDBPyConnection:
         for m in range(1, 13)
     ]
     rows = [
-        # 2022 is before the monthly series starts.
         (date(2022, 12, 1), 8, "weekday", "inside", "inside", "yellow", 50, 50, 50.0, 400.0, 50, 600.0, None, None, 0),
         (date(2025, 1, 1), 8, "weekday", "inside", "inside", "yellow", 10, 9, 10.0, 75.5, 10, 120.4, None, 7.5, 10),
         (date(2025, 1, 1), 8, "weekday", "outside", "inside", "fhvhv", 20, 20, 80.0, 400.0, 20, 500.0, 350.0, 30.0, 20),
@@ -112,9 +107,9 @@ def story() -> duckdb.DuckDBPyConnection:
             (date(2024, 3, 1), 161, "yellow", 10),
             (date(2024, 4, 1), 161, "yellow", 5),
             (date(2025, 3, 1), 161, "yellow", 12),
-            (date(2025, 3, 1), 161, "fhvhv", 40),  # no 2024 trips -> null before
-            (date(2023, 3, 1), 161, "yellow", 99),  # neither year
-            (date(2025, 3, 1), 264, "yellow", 8),  # unknown zone: no outline
+            (date(2025, 3, 1), 161, "fhvhv", 40),
+            (date(2023, 3, 1), 161, "yellow", 99),
+            (date(2025, 3, 1), 264, "yellow", 8),
             (date(2025, 3, 1), None, "yellow", 8),
         ],
     )
@@ -125,7 +120,7 @@ def test_congestion_monthly_sums_by_flow(story):
     payload = congestion_monthly(story)
     jan = {(r["service"], r["flow"]): r for r in payload["rows"] if r["month"] == "2025-01"}
 
-    assert payload["first_month"] == "2024-01"  # 2022 is cut, 2023 has no rows here
+    assert payload["first_month"] == "2024-01"
     assert set(jan) == {
         ("yellow", "within"),
         ("fhvhv", "into"),
@@ -133,10 +128,10 @@ def test_congestion_monthly_sums_by_flow(story):
         ("fhvhv", "elsewhere"),
         ("green", "elsewhere"),
     }
-    assert jan["fhvhv", "into"]["trips"] == 25  # outside and boundary pickups both count as into the zone
-    assert jan["fhvhv", "into"]["cbd_fee"] == 38  # 37.5, rounded to whole dollars
-    assert jan["fhvhv", "out_of"]["trips"] == 4  # a boundary dropoff is out of the zone
-    assert jan["yellow", "within"]["trip_minutes"] == 76  # minutes of the trips with a usable distance
+    assert jan["fhvhv", "into"]["trips"] == 25
+    assert jan["fhvhv", "into"]["cbd_fee"] == 38
+    assert jan["fhvhv", "out_of"]["trips"] == 4
+    assert jan["yellow", "within"]["trip_minutes"] == 76
     assert (jan["yellow", "within"]["trips"], jan["yellow", "within"]["trips_with_distance"]) == (10, 9)
     assert jan["yellow", "within"]["driver_pay"] is None
 
@@ -146,7 +141,7 @@ def test_congestion_hourly_compares_full_years(story):
     rows = payload["rows"]
 
     assert (payload["first_month"], payload["last_month"]) == ("2024-01", "2025-12")
-    assert {r["service"] for r in rows} == {"yellow", "fhvhv"}  # green left out
+    assert {r["service"] for r in rows} == {"yellow", "fhvhv"}
     assert {r["year"] for r in rows} == {2024, 2025}
     into_8am = [r for r in rows if (r["year"], r["hour"], r["flow"], r["service"]) == (2025, 8, "into", "fhvhv")]
     assert [r["trips"] for r in into_8am] == [20]

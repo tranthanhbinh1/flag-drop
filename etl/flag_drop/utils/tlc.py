@@ -1,5 +1,3 @@
-"""TLC raw file helpers: naming, download, validation. No Dagster here, so it is easy to test."""
-
 import hashlib
 import os
 from dataclasses import dataclass
@@ -10,7 +8,6 @@ import polars as pl
 
 TLC_BASE_URL = "https://d37ci6vzurychx.cloudfront.net/trip-data"
 
-# CloudFront answers 403 (not 404) for months TLC has not published.
 NOT_PUBLISHED = {403, 404}
 
 
@@ -26,12 +23,10 @@ class ParquetInfo:
 
 
 def tlc_filename(dataset: str, month: str) -> str:
-    """('yellow', '2024-01') -> 'yellow_tripdata_2024-01.parquet'."""
     return f"{dataset}_tripdata_{month}.parquet"
 
 
 def raw_relpath(dataset: str, month: str) -> str:
-    """Relative path used both on disk and in MinIO: '{year}/{filename}'."""
     return f"{month[:4]}/{tlc_filename(dataset, month)}"
 
 

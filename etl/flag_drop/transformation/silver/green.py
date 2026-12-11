@@ -57,7 +57,6 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
     df = (
         df.with_columns(
             ((pl.col("dropoff_ts") - pl.col("pickup_ts")).dt.total_microseconds() / 60e6).alias("trip_duration_min"),
-            # A pattern, not a missing value: null inputs mean "no match".
             ((pl.col("vendor_id") == VENDOR_FARE_UNRECORDED) & pl.col("payment_type").is_null())
             .fill_null(False)
             .alias("is_fare_unrecorded"),
@@ -67,7 +66,6 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             (pl.col("pickup_ts").dt.strftime("%Y-%m") != source_month).fill_null(True).alias("is_out_of_period"),
             (~pl.col("passenger_count").is_between(1, 6)).fill_null(True).alias("is_passenger_count_invalid"),
             distance_invalid("trip_distance"),
-            # Without a recorded fare, the total says whether the trip was billed.
             pl.when(pl.col("is_fare_unrecorded"))
             .then(pl.col("total_amount") <= 0)
             .otherwise(pl.col("fare_amount") <= 0)

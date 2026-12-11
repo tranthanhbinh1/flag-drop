@@ -21,12 +21,10 @@ from flag_drop.transformation.silver.schemas import (
 from flag_drop.utils.delta import add_missing_columns, ensure_table, partition_row_counts, partition_values
 from flag_drop.utils.tlc import raw_relpath, tlc_filename
 
-Standardize = Callable[[pl.DataFrame, str, str], pl.DataFrame]  # (raw, 'YYYY-MM', source_file) -> Silver
-RenameFor = Callable[[str], dict[str, str]]  # 'YYYY-MM' -> the raw -> Silver renames standardize applies
+Standardize = Callable[[pl.DataFrame, str, str], pl.DataFrame]
+RenameFor = Callable[[str], dict[str, str]]
 IO_MANAGER_KEY = "silver_io_manager"
 
-# Checks run with every materialization, on the frame in memory; thresholds in transformation/silver/checks.py.
-# They warn, never block: the asset itself already fails on a broken contract or a changed row count.
 PARTITION_CHECKS = {
     "raw_columns_carried": "Every raw column lands in a Silver column (a new TLC column would vanish silently).",
     "invalid_share": f"At most {checks.INVALID_SHARE_MAX:.0%} of the month's trips are invalid.",
@@ -84,7 +82,6 @@ def build_silver_asset(
         month = partition_month(context.partition_key)
         raw_key = raw_store.key(raw_relpath(dataset, month))
         try:
-            # raw_<dataset> validated the file before uploading it, so the bucket copy is the source of truth.
             raw = raw_store.read_parquet(raw_key)
         except FileNotFoundError:
             raise dg.Failure(
@@ -94,7 +91,7 @@ def build_silver_asset(
 
         df = standardize(raw, month, tlc_filename(dataset, month))
         validate_silver(df, table, month)
-        if df.height != raw.height:  # flag, don't filter
+        if df.height != raw.height:
             raise dg.Failure(f"standardize changed the row count: {raw.height} raw -> {df.height} Silver")
 
         # Guard for the IO manager's first write; see utils/delta.py.
@@ -103,19 +100,16 @@ def build_silver_asset(
             context.log.info(f"Created Delta table {uri}")
         elif added := add_missing_columns(uri, table.schema, silver_tables.storage_options()):
             context.log.info(f"Added columns {added} to {uri}; months not yet rerun read them as null")
-        # Before this month is written, so a rerun compares with the month before, not with itself.
         previous_rows = partition_row_counts(uri, PARTITION_COLUMN, silver_tables.storage_options()).get(
             _previous_month_key(month)
         )
 
-        # The IO manager adds table_uri and table_columns (its num_rows/size_bytes stats fail on deltalake 1.x).
         yield dg.Output(
             df,
             metadata={
                 "raw_uri": dg.MetadataValue.url(raw_store.uri(raw_key)),
                 "schema_version": table.schema_version_for(month),
                 "dagster/row_count": df.height,
-                # One numeric entry per flag so Dagster can plot each rate across partitions.
                 **{f"rate_{name}": rate for name, rate in flag_rates(df, table).items()},
             },
         )
@@ -147,7 +141,7 @@ def _partition_check_results(
         severity=warn,
         metadata={"invalid_share": share, "invalid_trips": int((~df["is_valid_trip"]).sum())},
     )
-    if not previous_rows:  # first month, a gap, or a table created by this run
+    if not previous_rows:
         yield dg.AssetCheckResult(
             check_name="rows_vs_previous_month",
             passed=True,
@@ -198,9 +192,7 @@ silver_assets: list[dg.AssetsDefinition] = [
         ignored_raw_columns=yellow.IGNORED_RAW_COLUMNS,
     ),
     build_silver_asset("green", SILVER_GREEN, green.standardize, lambda _: green.RENAME),
-    # Biggest months (2018, ~24M rows) are narrow: seven raw columns, so the regular pool.
     build_silver_asset("fhv", SILVER_FHV, fhv.standardize, lambda _: fhv.RENAME),
-    # One fhvhv month peaks at ~15 GB RSS (yellow ~4 GB), so it gets its own, smaller pool; limits in `make pools`.
     build_silver_asset("fhvhv", SILVER_FHVHV, fhvhv.standardize, lambda _: fhvhv.RENAME, pool="silver_fhvhv"),
 ]
 
@@ -212,6 +204,6 @@ silver_freshness = dg.define_asset_job(
 )
 silver_freshness_schedule = dg.ScheduleDefinition(
     job=silver_freshness,
-    cron_schedule="0 6 * * 1",  # Mondays 06:00 UTC
+    cron_schedule="0 6 * * 1",
     default_status=dg.DefaultScheduleStatus.RUNNING,
 )
