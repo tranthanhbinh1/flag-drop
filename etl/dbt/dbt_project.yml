@@ -34,3 +34,7 @@ seeds:
         Borough: varchar
         Zone: varchar
         service_zone: varchar
+    congestion_relief_zone:
+      +column_types:
+        location_id: integer
+        crz_area: varchar

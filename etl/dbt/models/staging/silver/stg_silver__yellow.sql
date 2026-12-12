@@ -1,7 +1,3 @@
--- Yellow trips as Silver publishes them, plus `service`. Thin on purpose: schema
--- versions, codes and
--- flags were settled in Silver; anything joined or derived belongs in intermediate/
--- and marts/.
 select
     'yellow' as service,
     vendor_id,
@@ -35,6 +31,7 @@ select
     is_out_of_period,
     is_passenger_count_invalid,
     is_fare_unrecorded,
+    is_distance_invalid,
     is_valid_trip,
     ds_partition_date,
     source_file,

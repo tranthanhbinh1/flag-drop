@@ -1,5 +1,3 @@
-"""File-backed stand-ins for MinIO and TLC, shared by the asset tests."""
-
 import shutil
 from pathlib import Path
 
@@ -9,8 +7,6 @@ from flag_drop.resources import RawObjectStore, TlcSource
 
 
 class FakeObjectStore(RawObjectStore):
-    """Stores objects as files under endpoint_url (a local directory): `{endpoint_url}/{bucket}/{key}`."""
-
     def path(self, key: str) -> Path:
         return Path(self.endpoint_url) / self.bucket / key
 
@@ -30,8 +26,6 @@ class FakeObjectStore(RawObjectStore):
 
 
 class FakeTlc(TlcSource):
-    """Serves files from base_url (a local directory); anything missing is 'not published'."""
-
     def fetch(self, filename: str, dest: Path) -> bool:
         src = Path(self.base_url) / filename
         if not src.is_file():

@@ -1,7 +1,3 @@
--- FHVHV trips as Silver publishes them, plus `service`. Names follow yellow where the
--- meaning is the
--- same (fare_amount, tip_amount, tolls_amount) so intermediate/ can union the
--- services column for column.
 select
     'fhvhv' as service,
     hvfhs_license_num,
@@ -33,6 +29,7 @@ select
     is_non_positive_duration,
     is_non_positive_fare,
     is_out_of_period,
+    is_distance_invalid,
     is_valid_trip,
     ds_partition_date,
     source_file,

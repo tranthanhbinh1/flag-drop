@@ -1,7 +1,8 @@
 # Flag Drop — Project Plan
 
 > **Flag Drop: 15 years of NYC trips, in data.** Successor to the `lakehouse` (Spark/Iceberg/Airflow) thesis project.
-> Status: plan, pre-scaffold. Written 2026-11-23; stack revised 2026-11-23 (see §14).
+> Status: **M1 done 2026-12-03** (live at the Worker's workers.dev URL); M2 in progress, see §11.
+> Written 2026-11-23; stack revised 2026-11-23 (see §14).
 
 ## 1. Goal
 
@@ -90,8 +91,8 @@ both (nullable lat/lon and nullable zone IDs in one yellow table). Unifying them
 join of points to taxi zone polygons, done in the Gold layer with the DuckDB `spatial` extension
 (Polars' geo support is not mature enough). This is a deliberate, write-up-worthy engineering problem (v2 scope).
 
-Other known issues to handle: column-name casing drift across years (`Airport_fee` vs `airport_fee`,
-`vendorID` vs `VendorID` in green), type drift (int vs double for IDs/passenger counts), out-of-range
+Other known issues to handle: column-name casing drift across years (`Airport_fee` vs `airport_fee`; the
+`vendorID` vs `VendorID` drift once seen in green is gone from TLC's republished files, checked 2026-12-04), type drift (int vs double for IDs/passenger counts), out-of-range
 timestamps (trips stamped in the wrong month/year), negative fares, zero-duration trips.
 
 Reference data needed (dbt seeds):
@@ -121,6 +122,21 @@ Reference data needed (dbt seeds):
 - **Yellow tips** are card tips only (cash tips aren't recorded); FHVHV tips are in-app. Tip rates are not
   comparable across services as-is.
 - **DDS vendor** exists only in 2009–2010; vendor-share charts over time will show it vanish in 2011.
+- **Green trips without meter details**: from 2018-07 some green trips (mostly vendor 2; ~37–39% in 2020–21,
+  ~16% in 2026) have null passenger_count, payment type, rate code and trip type. They count as trips; green
+  passenger and payment-mix charts have the same denominator caveat as yellow Flex Fare.
+- **Green vendor 6 has no metered fare**: every vendor 6 trip (from 2025-02; ~5% of green trips in 2025, ~10% in
+  2026) has a flat placeholder `fare_amount` ($3.00, $2.90, $0.00, …) and the real money only in `total_amount`.
+  They are flagged `is_fare_unrecorded`: counted as trips, kept out of fare metrics (`trips_with_fare`).
+- **fhv is pickups only until 2017-05**: bases didn't report dropoffs (the raw dropoff is a 1989-01-01 sentinel),
+  so those trips have no duration (`is_dropoff_unrecorded`, still valid trips). fhv never has fare or distance.
+- **fhv pickup zones are often missing**: 15–33% of trips until 2019-01, ~0% 2019-02..2020-09, 75–90% from
+  2020-10. Borough/zone charts of fhv need an "unknown zone" share; trip totals are unaffected.
+  Zone IDs 0 and -1 (until 2019-01; 192k pickups, 3.55M dropoffs) aren't zones and become null in Silver.
+- **The app trips move from fhv to fhvhv in 2019-02** (fhv 23.2M trips in 2019-01 → 1.7M in 2019-02). Per the
+  2026-12-07 decision fhv counts as ride-hail only through 2019-01 (so pre-2019 ride-hail includes black cars
+  and car services); from 2019-02 the remaining ~1–2M fhv trips/month are only those and stay off the
+  ride-hail line.
 
 ## 3. Stories (the website)
 
@@ -128,7 +144,8 @@ Each story is a page. v1 ships the first three.
 
 1. **Congestion pricing, one year on** (flagship). Starting 2025-01-05, Manhattan below 60th St
    charges a toll; `cbd_congestion_fee` appears in 2025 data. Compare 2025 vs 2024 by zone, hour,
-   and service (yellow vs Uber/Lyft): trip volumes into/out of the zone, fares, trip times, who absorbed the fee.
+   and service (yellow vs high-volume ride-hail): trip volumes into/out of the zone, fares, trip times,
+   recorded fees and changes in ride-hail driver pay.
 2. **The rise of ride-hail.** Yellow decline 2011→2019, FHVHV takeover, market share by borough.
    Where did yellow cabs stop going?
 3. **COVID and recovery.** March 2020 collapse, recovery curves by service and borough, what never came back.
@@ -184,9 +201,9 @@ which stays small.
 | Gold transform | dbt-core + dbt-duckdb | Industry-standard modeling; tests, contracts and docs for free |
 | Orchestration | Dagster + dagster-dbt | Polars assets and dbt models in one lineage graph; partitions, backfills, asset checks |
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
-| Serving data | Parquet exports of marts | Browser-friendly, cacheable, no backend |
+| Serving data | Parquet exports of marts (M1: small JSON extracts committed to `site/extracts/`) | Browser-friendly, cacheable, no backend |
 | Hosting | Cloudflare Workers (static assets) + R2 | Static, no egress fees, free tier likely sufficient; Workers over Pages per Cloudflare's guidance for new projects |
-| Frontend | **Decide at M3** — see §9 | |
+| Frontend | Plain HTML + Observable Plot, one page per story, no build step (ADR 0001) | Simplest thing that fits this phase; the M1 page already works this way |
 
 ### Serving size budget
 
@@ -219,7 +236,8 @@ One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `sil
     is not a real, billable trip. `is_valid_trip` = no trip flag set. `<= 0` on purpose: a $0 fare or
     0-minute trip is not a real trip.
   - *field flags* — yellow `is_passenger_count_invalid` (outside 1–6 or missing) and `is_fare_unrecorded`
-    (Flex Fare placeholder money fields) — say one field is unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
+    (Flex Fare placeholder money fields), and yellow/green/fhvhv `is_distance_invalid` (distance zero,
+    missing, or faster than 80 mph over the trip) — say one field is unusable. They don't affect `is_valid_trip`; only metrics on that field exclude them
     (`SilverTable.field_flags`).
 - **Missing data counts as invalid.** A flag whose input is null is True (`fill_null(True)`), so flags
   are never null: a trip missing fare/timestamps is never `is_valid_trip`, and a trip missing
@@ -228,7 +246,10 @@ One Delta table per dataset: `silver/yellow`, `silver/green`, `silver/fhv`, `sil
   (`<column> is null`) from "out of range".
 - Standardize logic lives in pure functions (`raw DataFrame → Silver DataFrame`), separate from Dagster,
   with unit tests on small fixtures.
-- Table maintenance: `OPTIMIZE` (compaction) and `VACUUM` as a scheduled Dagster job after backfills.
+- Table maintenance: a weekly `VACUUM` of every Silver table (`silver_vacuum`, §6) deletes data files that
+  replaced versions left behind, once they are older than the table's `delta.deletedFileRetentionDuration`
+  (7 days, set explicitly when `ensure_table` creates the table). No `OPTIMIZE`: each write replaces a whole
+  month in one commit, so partitions hold 1–7 files of ~100 MB and nothing accumulates (see §14, 2026-12-07).
 
 ### Gold (dbt-duckdb, reading Silver)
 
@@ -294,17 +315,29 @@ Conventions:
     pool `duckdb`; dbt tests become asset checks. dbt sources map to the `silver/<dataset>` asset keys
     (`meta.dagster.asset_key`), so lineage is one graph. Views and seeds are unpartitioned; marts (dbt tag
     `monthly`) are monthly partitions from 2009-01 with a single-run backfill policy.
-  - `site_exports`: writes Parquet for each website mart, uploads to R2.
-  - `silver_maintenance` job: OPTIMIZE + VACUUM per Silver table.
+  - `site_exports`: writes Parquet for each website mart, uploads to R2. *Not built:* M1 uses
+    `make site-extracts` (`flag_drop/site_data.py`) to write committed JSON instead (see §14, 2026-12-03).
+  - `silver_vacuum` job on a weekly schedule (also run by hand after a backfill): `DeltaTable.vacuum` per
+    Silver table with the table's 7-day retention, then `cleanup_metadata`. Nothing reads old versions (Gold
+    reads the latest), so the 7 days are only a window to roll back a bad rerun. Full mode (`full=True`):
+    delta-rs's default "lite" mode only sees files removed since the last checkpoint. Built 2026-12-07
+    (`flag_drop/maintenance.py`, `utils/delta.vacuum_table`); the schedule starts running on deploy.
 - Concurrency: Silver partitions run in parallel (pool `silver`, limit 4; fhvhv in its own pool `silver_fhvhv`,
   limit 2, because one fhvhv month peaks at ~15 GB RSS against ~4 GB for yellow, measured 2026-11-26). Verified 2026-11-26 with
   12 parallel writer processes (delta-rs 1.7, local FS): writes to disjoint partitions of an existing table
   all commit; racing to *create* the table fails (`CommitFailedError: Protocol changed`), so
   `utils/delta.ensure_table` creates it from the target schema first and treats losing that race as success.
   dbt (DuckDB writer) runs with a pool of 1.
-- Asset checks: row counts vs previous month (anomaly band), share of invalid trips per month,
-  freshness of latest partition, schema fingerprint unchanged within a schema version, Bronze vs Silver row
-  count equality (Silver never drops rows).
+- Asset checks (all WARN; the asset itself already fails on a broken contract or a changed row count, so
+  Bronze vs Silver row equality and the Silver schema are guards, not checks). Thresholds and the history they
+  come from: `transformation/silver/checks.py`.
+  - Per Silver partition, computed on each materialization from the frame in memory (`check_specs` with the
+    asset's `partitions_def`, a Dagster preview feature): `raw_columns_carried` (every raw column, after the
+    standardizer's renames, lands in a Silver column; yellow's 2010 pandas index is ignored), `invalid_share`
+    (≤ 5%), `rows_vs_previous_month` (×0.5–×1.75, previous count from the Delta log's file stats).
+  - Per Silver table, weekly (`silver_freshness` job, Mondays 06:00 UTC): `latest_month_recent` (newest month
+    at most 2 months behind last month).
+  - Built 2026-12-07. Months written before then have no partition check results until they are rerun.
 - Sensor/schedule: monthly check of TLC for newly published months → materialize new partitions → rebuild exports.
 - Deployment: see §10 (`dagster dev` first, Docker Compose from M2). The site does not depend on Dagster being up.
 
@@ -325,36 +358,37 @@ New: per-month invalid-trip rate published to `mart_data_quality__month` and ren
 ```
 flag-drop/
   pyproject.toml / uv.lock
+  Makefile                        # `make help`: dagster, up/down, dbt, site-extracts, site, check
   README.md
-  AGENTS.md                       # agent instructions, like the lakehouse repo
+  wrangler.jsonc                  # Cloudflare Worker `flag-drop`: serves site/ (Workers Builds deploys it)
   etl/                            # the whole pipeline: Python package + dbt project
-    dg.toml                       # dg project root (`make dev` runs from here)
+    dg.toml                       # dg project root (`make dagster` runs from here)
     flag_drop/                    # Python package; only assets/, resources, partitions, definitions import Dagster
       definitions.py
-      assets/{ingest,silver,dbt,exports}.py
+      assets/{ingest,silver,gold}.py
       transformation/silver/
         schemas.py                # Silver contracts: pl.Schema, schema versions, validation
         {yellow,green,fhv,fhvhv}.py  # pure Polars standardize functions + rename maps
-      utils/tlc.py                # TLC download + raw file validation
-      checks.py
+      utils/                      # TLC download + raw validation, Delta helpers, explore.connect() for notebooks
+      site_data.py                # `make site-extracts`: Gold -> site/extracts/*.json
       partitions.py
       resources.py
     dbt/                          # dbt project (Gold), its own root
       dbt_project.yml
-      profiles.yml                # duckdb path via env var
+      profiles.yml                # env vars only, no secrets
       models/ seeds/ macros/ tests/
-  tests/                          # pytest: conform functions on small fixtures
+  tests/                          # pytest: standardize functions, assets, site extracts
+  notebooks/                      # Jupyter exploration over Silver/Gold on MinIO (explore.ipynb)
+  site/                           # static site: plain HTML + Observable Plot (docs/adr/0001-frontend.md)
+    extracts/                     # committed, published data the page reads (not under /data)
+  tools/check_site_extracts.mjs   # Workers Builds build command: fail if extracts are missing/empty
   deploy/                         # docker-compose.yaml, dagster.yaml, Dockerfile (phase 2)
-  web/                            # site (framework decided at M3)
-  scripts/                        # one-off utilities
   docs/                           # this plan, ADRs, write-ups
-  data/                           # gitignored
+  data/                           # local only, gitignored (`/data/`)
     raw/                          # Bronze archive (symlink to lakehouse/data, read-only)
     landing/                      # Bronze months downloaded by Flag Drop
-    silver/                       # Delta tables
-    flag_drop.duckdb              # DuckDB scratch/catalog (Gold marts themselves live on MinIO)
-    exports/                      # site Parquet
-  .github/workflows/
+    flag_drop.duckdb              # DuckDB scratch/catalog (Silver and Gold live on MinIO)
+  .github/workflows/ci.yml
 ```
 
 ## 9. Frontend decision (M3)
@@ -365,8 +399,11 @@ flag-drop/
 | Observable Framework | Data loaders, Observable Plot, DuckDB-WASM, flexible | More JS; check project maintenance status before committing |
 | Vite + React + DuckDB-WASM + MapLibre/deck.gl | Full control, most impressive maps | Most work; risk of frontend eating the project |
 
-Recommendation: prototype the congestion-pricing page in Evidence first. Switch only if the map
-interactions the story needs are not achievable. Check each option's release activity at decision time.
+**Decided 2026-12-07: plain HTML + Observable Plot** ([ADR 0001](adr/0001-frontend.md)). The original
+recommendation was to prototype in Evidence first; release activity at decision time turned against it
+(open-source package last shipped 2026-02; Observable Framework quiet since 2026-05), and the M1 page already
+works this way. The zone map is a Plot `geo` mark over simplified taxi-zone outlines. Revisit with a small
+build step (Vite) if hand-written pages stop scaling; MapLibre only for a story that needs a zoomable map.
 
 ## 10. Deployment and CI/CD
 
@@ -403,8 +440,8 @@ MinIO access key (read/write on `raw`) and its own Postgres user/database, never
 ### Phase 2 (M2+): Docker Compose in this repo
 
 `deploy/docker-compose.yaml` with three services, joining the infra-homelab network as external
-(network `backend_infra`, verified). **Status 2026-11-24: stack scaffolded and running** with an empty
-code location, ahead of M0/M1; see `deploy/README.md`:
+(network `backend_infra`, verified). **Status: running the full pipeline since 2026-12-01** (scaffolded
+2026-11-24 with an empty code location); see `deploy/README.md`:
 
 ```
 code_location    image built from this repo (uv sync --group pipeline); gRPC code server
@@ -422,10 +459,10 @@ webserver        UI on :3000
   `data/landing` and the `data/flag_drop.duckdb` scratch dir (Silver and Gold live in MinIO, not mounted).
 - `mem_limit: 40g`, `cpus: 12` on `dagster_daemon` (where runs execute; first deployed on `code_location`,
   corrected 2026-12-01 when dbt couldn't find `data/` in the daemon), leaving headroom for the desktop and other stacks.
-- Backfills: one run per partition (fits Delta partition overwrite, easy retry); revisit
-  `BackfillPolicy.single_run` only if per-run overhead dominates.
-- Code changes: `docker compose build code_location && docker compose up -d code_location`; the
-  webserver and daemon pick up the reloaded location.
+- Backfills: Silver runs one run per partition (fits Delta partition overwrite, easy retry); Gold marts use
+  `BackfillPolicy.single_run` (one `dbt build` over the whole range, pool `duckdb` = 1).
+- Code changes: `make up` (rebuilds the image and recreates the services; runs execute in the daemon, so it
+  must pick up the new code too).
 
 One-time Postgres setup for phase 2:
 
@@ -436,24 +473,140 @@ CREATE DATABASE dagster OWNER dagster;
 
 ### CI/CD
 
-- On PR: `ruff check`, `ruff format --check`, `pytest` (conform functions), then build fixture Silver
-  Delta tables from 1 sampled month per dataset and run `dbt build` against them; `dbt docs generate`.
+- On PR (live): pre-commit (ruff, ruff format, pyrefly, sqlfmt), `dbt parse`, `pytest`, `dg check defs`, with
+  placeholder env vars at job level. Planned: fixture Silver Delta tables from 1 sampled month per dataset
+  and a `dbt build` against them; `dbt docs generate`.
 - On main: build site from committed/exported marts, Cloudflare Workers Builds deploys the `flag-drop` Worker (static assets), with a Preview per branch; publish dbt docs as a static subpath.
 - Full backfills run locally (too large for CI), triggered via Dagster.
 
 ## 11. Milestones
 
-| # | Milestone | Exit criteria |
-|---|---|---|
-| M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green |
-| M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified |
-| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; OPTIMIZE/VACUUM job |
-| M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR |
+| # | Milestone | Exit criteria | Status |
+|---|---|---|---|
+| M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green | Done 2026-11-27 |
+| M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
+| M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | Done 2026-12-07, see below |
+| M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | In progress: frontend decided (ADR 0001), see below |
 | M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots |
 | M5 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story |
 
 Keep M1 deliberately small: one dataset pair, two years, end to end to a deployed placeholder
 page beats complete models with no site.
+
+### M2 status (done 2026-12-07)
+
+| Exit criterion | Status |
+|---|---|
+| Compose deployment live | Done (2026-12-01) |
+| All datasets in Silver | yellow 213 months (1.86B rows) and fhvhv 92 months (1.67B rows) done; **green** done (153 months, 84.5M rows; backfilled and Gold re-synced by 2026-12-07); **fhv** done 2026-12-07 (140 months, 812M rows; backfilled and Gold re-synced; zone IDs 0/-1 nulled after the `relationships` test caught them); the site shows green and fhv-as-ride-hail through 2019-01. Bronze is topped up to 2026-09 (fhv 2026-08) |
+| Backfill metrics recorded | Done 2026-12-07, below |
+| Asset checks live | Done 2026-12-07: dbt tests (incl. Silver↔Gold reconciliation) plus the Silver checks in §6 (three per partition, a weekly latest-month check). First run: fhv warns, 2026-08 is 3 months behind (TLC hasn't published 2026-09) |
+| Weekly Silver VACUUM job | Done 2026-12-07 (`silver_vacuum`, Sundays 05:00 UTC; OPTIMIZE dropped, see §14 2026-12-07). On 2026-12-07, 265 files (22.4 GB of 114 GB) were unreferenced, all younger than the 7-day retention |
+
+Done 2026-12-04: a Gold run over a window with no Silver rows used to write one all-null placeholder row
+(dbt-duckdb `external` on an empty result) into `__HIVE_DEFAULT_PARTITION__`, which failed `not_null` (seen
+2026-12-01, deleted by hand). `gold_monthly_dbt_assets` now skips dbt when no Silver table has a partition in
+the window (see §14).
+
+#### Backfill metrics (measured 2026-12-07)
+
+Runtimes from the Dagster run history (Compose/Postgres from 2026-12-01; the Bronze download in the phase 1
+SQLite instance). Wall clock is from the first run's start to the last run's end, queueing included; one run
+per month, pools `silver` = 4 and `silver_fhvhv` = 2 in parallel, on the 62 GB homelab box.
+
+| Backfill | Months | Rows | Wall clock | Per month (median / max) |
+|---|---|---|---|---|
+| Bronze download + upload, all datasets (2026-11-24) | 592 | | 16 min | 1 s / 39 s (most files were already local) |
+| Silver yellow + fhvhv together (2026-12-01) | 213 + 92 | 1.86B + 1.67B | 19 min | yellow 11 s / 48 s, fhvhv 13 s / 39 s |
+| Silver green (2026-12-07) | 153 | 84.5M | 7 min | 3 s / 4 s |
+| Bronze + Silver fhv (2026-12-07) | 140 | 812M | 7 min | 6 s / 20 s |
+| Silver fhv rerun 2015-01..2019-01 (zone fix) | 49 | ~770M | 3 min | 7 s / 11 s |
+| Gold `fct_trips_daily_zone`, all months, one run | 213 | | ~110 s | |
+| Gold `fct_trip_quality_monthly`, all months, one run | 213 | | ~25 s | |
+
+So the full Silver history (4.43B rows) rebuilds in about 35 minutes and Gold in about 2 minutes. 2 of 215
+yellow and 2 of 94 fhvhv runs failed in the 2026-12-01 backfill and succeeded on rerun.
+
+| Layer | Size | Notes |
+|---|---|---|
+| Bronze (MinIO `raw`) | 81.9 GB, 598 files | yellow 32.4, fhvhv 41.9, fhv 6.2, green 1.3 |
+| Silver, current version | 96.6 GB, 1,307 files | yellow 39.8, fhvhv 47.2, fhv 7.7, green 1.9; ×1.18 Bronze (flag and lineage columns) |
+| Silver, replaced files awaiting VACUUM | 22.4 GB, 265 files | fhvhv 14.0, fhv 5.6, yellow 2.8; deleted by `silver_vacuum` after 7 days |
+| Gold (MinIO `flag-drop/gold`) | 132 MB, 426 files | `fct_trips_daily_zone` 131.9 MB, `fct_trip_quality_monthly` 0.4 MB |
+| DuckDB file (`data/flag_drop.duckdb`) | 0.5 MB | views and seeds only; marts are external Parquet |
+
+### M3 plan (2026-12-07)
+
+Story 1 (§3): congestion pricing, one year on. The toll started 2025-01-05; compare 2025 (and 2026 so far)
+with 2024.
+
+| Step | What | Status |
+|---|---|---|
+| 1. Frontend decision | Plain HTML + Observable Plot ([ADR 0001](adr/0001-frontend.md)) | Done 2026-12-07 |
+| 2. Congestion zone seed | `congestion_relief_zone` seed → `stg_taxi_zones.crz_area` (inside / boundary / outside). From the share of same-zone trips charged the CBD fee (fhvhv + yellow, 2025-02..2026-09): 38 zones inside (80–99%), 6 boundary zones at 59th St (13–50%), the rest ≤ 3%. Cross-check on fhvhv: trips touching an inside zone are charged 98–99.6% of the time, outside→outside 1.2% (through-trips) | Done 2026-12-07 |
+| 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Done 2026-12-07 (213 months, 336k rows; totals match `fct_trips_daily_zone` for all 598 service-months) |
+| 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Done 2026-12-12 (regenerated after the distance fix) |
+| 5. Page | `site/congestion/` linked from home, with trip trends, hourly profiles, minutes per mile, recorded fees, fares, ride-hail driver pay and a pickup map. See 5a–5c below. | Done 2026-12-13 (locally; review items resolved) |
+| 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
+
+#### M3 story implementation and release (2026-12-13)
+
+Step 5 is complete locally. Step 6 remains before M4. The page uses the committed extracts and ADR 0001's static page pattern.
+No new mart or backfill is needed for the comparisons below.
+
+**5a. Verify the lead and define the measures.** Compare calendar years 2024 and 2025. The January
+2025 total includes four pre-toll days. Show 2023 as context and compare 2026 only with the same
+months of prior years. Use yellow and high-volume ride-hail (`fhvhv`) throughout.
+
+| Trips classified as `into` | 2024 | 2025 | Change |
+|---|---:|---:|---:|
+| Yellow | 5,954,802 | 6,955,989 | +16.8% |
+| High-volume ride-hail | 19,731,371 | 18,975,308 | −3.8% |
+
+These counts agree across the committed monthly and hourly extracts. Lead with the divergence.
+In `etl/flag_drop/site_data.py`, `into` means an inside dropoff with a pickup classified as outside,
+boundary or unknown. The extracts cannot isolate confirmed crossings. Explain the fee-based zone
+classification and avoid attributing changes to the toll. TLC records omit private cars and transit.
+
+**5b. Build `site/congestion/index.html` and link it from `site/index.html`.** Keep calculations
+in a small testable module. Derive the text figures and charts from the same totals.
+
+1. Show annual counts and monthly trends by service. Follow with weekday and weekend pickup-hour
+   profiles from `congestion_hourly.json`. Divide each hour's inbound count by the corresponding
+   year, service and day type's total inbound trips so each profile sums to 100%.
+2. For trips with both endpoints inside (`within`), plot monthly minutes per mile using summed
+   `trip_minutes` divided by summed `trip_miles`. Both fields exclude invalid distances.
+3. Across all flows, show recorded CBD fees and charged-trip counts by service. Compare average
+   fare and, for ride-hail, average driver pay using `trips_with_fare`. Divide totals after
+   aggregation. Show unavailable measures and zero denominators as missing. These aggregates
+   cannot establish who absorbed the fee.
+4. Join `congestion_zones.json` to `taxi_zones.geojson` by zone ID. Map the absolute change in
+   **all pickups** by service with a diverging scale centered on zero. Show both annual counts
+   on selection. Give missing rows and null years a distinct no-data fill. Each service has 261
+   rows for 263 outlines and one yellow row lacks a 2025 count. Unmapped pickups mean the map
+   totals will differ from citywide totals.
+
+**5c. Verify before release.** `tests/test_site_data.py::test_committed_congestion_extracts_agree` checks
+the committed extracts: both years complete, all 24 hours per profile, and monthly versus hourly trip totals
+by year, service and flow. `make test-site` (`node --test tests/congestion.test.mjs`, part of `make check`
+and CI) covers unequal denominators, nulls and missing zones. `tools/check_site_extracts.mjs` stays the
+deploy build's presence check only, independent of the page's code. Preview with `make site`. Local Chrome checks
+covered widths of 320, 375, 768 and 1200 px, navigation both ways, day and service changes, map
+selection by simulated touch and keyboard, and a visible error on a missing hourly extract.
+
+**6. Release and close M3.** Check the Workers branch preview against the table above. After merge
+to `main`, verify the production home link, direct load of `/congestion/`, charts, map and extract
+requests. Record the production URL, commit and verification date here before marking M3 done.
+Then start M4 with the 2015–2016 pickup-zone coverage check for story 2 (§14).
+
+**Implausible trip distances (found 2026-12-07; fixed 2026-12-12).** ~1,000 yellow trips a month
+(0.03%) imply more than 80 mph and carried 40–50% of yellow's miles (a 9-minute Midtown trip recorded as 276,423
+miles); in green 0.3% of trips carried over 80% of the miles; fhvhv ≤ 26 a month. Yellow inside the zone read
+3–5 min/mile, 7–9 without them (fhvhv 6.5–8). Fix: Silver field flag `is_distance_invalid` (decision log). Applied
+2026-12-12: Silver rerun (all months; flag set on 0.81% of valid yellow trips, 1.72% green, 0.05% fhvhv),
+Gold rebuilt (trip totals unchanged, facts still reconcile). Yellow inside the zone now reads 7.1–9.0 min/mile
+and follows fhvhv's seasonal pattern. Lesson: after adding a Silver column, rebuild the dbt views on the way up
+too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` also selects raw and Silver.
 
 ## 12. Carry-over from `lakehouse`
 
@@ -466,7 +619,7 @@ page beats complete models with no site.
 
 ## 13. Open questions
 
-- Include `fhv` (non-HV bases) at all, or only yellow/green/fhvhv? Its schema is thin.
+- The workers.dev subdomain is the account default; pick a custom subdomain or domain (see "Domain name").
 - Should Silver live on R2 later (shareable dataset, future API)? Delta on object storage needs
   conditional-write support; check delta-rs + R2 at that point.
 - Domain name.
@@ -589,3 +742,91 @@ page beats complete models with no site.
   which needs `previews: {}` and `preview_urls: true` in `wrangler.jsonc`. The build command
   `node tools/check_site_extracts.mjs` (dashboard setting) fails the build when `site/extracts/` is missing or
   empty, after a deploy shipped a page without its data. The `CLOUDFLARE_*` GitHub secrets are no longer used.
+- **2026-12-03 — Site data: small extracts committed under `site/extracts/`, not exported to R2 yet.** Workers
+  Builds can't reach the homelab MinIO, so `make site-extracts` writes JSON aggregates from Gold (a few KB of
+  public data) and they ship with the commit. Kept apart from `/data/` (local, gitignored). The M1 page is plain
+  HTML + Observable Plot from a CDN; the M3 frontend decision (§9) still stands. Revisit when a page needs
+  more than a few hundred KB.
+- **2026-12-03 — Exploration in a Jupyter notebook, not the DuckDB UI.** `notebooks/explore.ipynb` with
+  `flag_drop.utils.explore.connect()` (S3 secret from `.env`, views over every Silver Delta table and Gold
+  Parquet mart, the zone seed as `ref.taxi_zones`). The DuckDB UI only accepts a `localhost` origin, which broke
+  behind the remote-editor port forward.
+- **2026-12-04 — Include `fhv`; count all its trips as ride-hail.** Before 2019-02 the app trips (Uber, Lyft, …)
+  are only in `fhv`, so without it the site's ride-hail line starts in 2019 (the M1 page shows it from 2020)
+  and story 2 ("The rise of ride-hail", 2011→2019) has no data. `fhv` has no company column, only
+  `dispatching_base_num`, and it also holds black-car and car-service bases. Accepted simplification: every
+  `fhv` trip counts as ride-hail, with a caveat on the site that pre-2019 figures include traditional car
+  services. Refinement if needed later: a `fhv_bases` seed (base number → company) to split out the app bases.
+  Check pickup-zone coverage in 2015–2016 before relying on those years.
+  *Revised 2026-12-07:* fhv counts as ride-hail only through 2019-01 (see below).
+- **2026-12-04 — Gold skips empty windows instead of letting dbt write a placeholder.** dbt-duckdb's `external`
+  materialization turns an empty result into one all-NULL row (written to `__HIVE_DEFAULT_PARTITION__` under
+  `PARTITION_BY`) and rebuilds the model's view with `where <every column> is not null`, which hides real rows
+  that have nulls (e.g. every fhvhv row, whose `passengers` is null). `gold_monthly_dbt_assets` lists Silver
+  partitions from the Delta logs (`utils/delta.partition_values`) and skips dbt when none fall in the window
+  (dagster-dbt specs are skippable, so the run succeeds with no materializations). A window that is only
+  partly empty is fine. Rejected: overriding the vendored materialization (150 lines to own).
+- **2026-12-04 — Green Silver: one rename map, the same two field flags as yellow.** Every green file 2014-01..2026-09
+  has one layout plus added columns (2025-01 `cbd_congestion_fee`, 2026-06 `request_source`); the rest is dtype
+  drift (codes stored as Double 2018-07..2023-01), absorbed by the strict cast. Zone IDs throughout, so no
+  coordinate era. Field flags: `is_passenger_count_invalid` (also covers trips without meter details) and
+  `is_fare_unrecorded` = vendor 6 with null payment_type, whose `fare_amount` is a placeholder; for those rows
+  `is_non_positive_fare` checks `total_amount` instead (refund/void when <= 0). Without that exemption vendor 6's
+  $0.00 placeholders would have marked ~1.2–1.6% of 2026 green trips invalid. Green has no `airport_fee`
+  (null in `int_trips__unioned`).
+- **2026-12-07 — fhv Silver: one layout; pickup-only records are valid trips.** All 140 files (2015-01..2026-08)
+  share one 7-column layout with dtype drift only. Until 2017-05 the dropoff is a 1989-01-01 sentinel: it becomes
+  null and sets the field flag `is_dropoff_unrecorded`, which exempts the row from `is_non_positive_duration`
+  (same pattern as `is_fare_unrecorded` and the fare flag). Without it every 2015–2017-05 trip (~270M) would
+  be invalid. Any other missing or bogus dropoff stays invalid (9 rows in total). `SR_Flag` is kept as the
+  integer `sr_flag` (1–19, a shared-ride chain position), not a Boolean. In Gold, fhv has null money/distance
+  and `is_fare_unrecorded = true`, so it adds to `trips` only (`trips_with_fare = 0`, enforced by a test). No
+  new Gold column for the dropoff flag, so existing month files keep their schema and no full rebuild is needed.
+- **2026-12-07 — fhv counts as ride-hail only through 2019-01.** The app companies move to `fhvhv` in 2019-02
+  (fhv 23.2M trips in 2019-01 → 1.7M in 2019-02); what stays in `fhv` afterwards is black cars and car services.
+  The site's ride-hail line is `fhv` up to 2019-01 followed by `fhvhv` from 2019-02, and later `fhv` trips stay
+  off it (the site compares taxis with apps). This is a presentation rule: Silver and Gold keep
+  `service = 'fhv'` for every month, so nothing upstream changes.
+- **2026-12-07 — Weekly Silver VACUUM; no OPTIMIZE.** Measured on 2026-12-07: Silver partitions hold 1–7 files
+  (median ~100 MB for yellow/fhvhv; green's months are small, one ~3 MB file each), because every write
+  replaces a whole month in one commit; there is nothing for OPTIMIZE to compact. Replaced versions' files,
+  though, stay in MinIO until VACUUM: 22.4 GB of 114 GB (fhvhv 14.0, fhv 5.6, yellow 2.8), growing by a full
+  copy of each month on every rerun. Open-source Delta has no automatic data-file cleanup: table properties
+  only set thresholds (`delta.deletedFileRetentionDuration`), delta-rs's post-commit hook only checkpoints and
+  removes expired `_delta_log` files, and auto-VACUUM is Databricks predictive optimization. So `silver_vacuum`
+  runs weekly (cheap when there is nothing to delete) with the 7-day retention, which leaves time to roll back
+  a bad rerun.
+- **2026-12-07 — Silver checks warn, run inline, thresholds from history.** Per-partition checks are computed
+  inside the Silver asset from the frame it already holds (no second read of a 24M-row month), so they run
+  only when a month is (re)written; the weekly `latest_month_recent` covers "nothing new arrived". All are
+  WARN: the hard guarantees (contract, row equality with Bronze) already fail the asset before writing. The
+  plan's "schema fingerprint" became `raw_columns_carried`: the Silver schema is enforced exactly, so the
+  real risk is a new raw column the standardizer silently drops (today only yellow's 2010 pandas index).
+  Thresholds would have flagged only real breaks in the full history (COVID, fhv 2019-02, fhvhv 2019-08's
+  11.7% invalid).
+- **2026-12-07 — Frontend: plain HTML + Observable Plot, not Evidence.** See [ADR 0001](adr/0001-frontend.md).
+  Simpler for this phase: no new tool, and the M1 page and its Workers Builds deploy already work this way.
+  Evidence's open-source package hasn't shipped since 2026-02 and Observable Framework has been quiet since
+  2026-05; Observable Plot is active and draws the zone choropleth with its `geo` mark.
+- **2026-12-07 — Silver field flag `is_distance_invalid` (yellow, green, fhvhv).** Set when the distance is
+  missing, zero or negative, or implies more than 80 mph over the trip (only tested on positive durations: a
+  non-positive one is already a trip flag). The trip stays valid and is still counted, in trips and revenue;
+  only distance metrics leave it out. Gold: `trips_with_distance` is the denominator for `trip_miles`, and
+  `trip_duration_min_with_distance` the numerator for minutes per mile; `trip_duration_min` stays over every
+  valid trip. fhv records no distance, so `is_distance_invalid` is true for it in `int_trips__unioned`. In
+  Silver rather than Gold so every quality rule lives in one place, like `is_passenger_count_invalid`. Existing
+  tables get the column from the asset (`add_missing_columns`) before the first rerun writes; months not yet
+  rerun read it as null.
+- **2026-12-13 — Yellow's faster 2025 pace in the zone is mostly records and mix, not traffic.** Yellow trips
+  within the zone read 8.02 → 7.65 min/mile (−4.6%); ride-hail 7.19 → 7.14 (−0.7%). Split in Silver (valid,
+  usable distance, both ends inside, 2024 vs 2025): Flex Fare trips (`payment_type = 0`) record fewer minutes
+  per mile than metered ones (vendor 2 daytime 6.9 vs 8.4) and grew from 1.6M to 3.9M (~10% → 21% of yellow
+  trips within the zone), worth ~2 points of the drop. Vendor 2's metered trips fell 7.3% overnight (1–5 am),
+  converging on vendor 1 (6.29 → 5.83 vs 5.57 → 5.54), while vendor 1 metered changed −0.5% overnight and
+  −1.2% by day; a recording change at vendor 2 is the likely cause (inferred, not confirmed). Like-for-like
+  series (vendor 1 metered, ride-hail) move ≤ ~1%, less than ride-hail's 2023 → 2024 change (+2.4%). The page
+  keeps both lines and says the records show no clear change in travel time inside the zone.
+- **2026-12-13 — Story 1 review fixes.** The lede is computed from the extracts and states the trend before
+  the toll (yellow inbound +7.2% in 2024, +16.8% in 2025; ride-hail −0.6% then −3.8%) and 2026 so far, so
+  2025's change isn't read as the toll's whole effect. The map's decrease color is red, not a service color.
+  Extract reconciliation moved from the deploy check to pytest; `make check` runs the page's Node tests.

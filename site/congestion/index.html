@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Congestion pricing, one year on · Flag Drop</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath fill='%23ffbc15' d='M2 3h23l-5 7 5 7H5v12H2z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="story.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/dist/plot.umd.min.js"></script>
+    <script type="module" src="story.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/" class="brand"
+        ><svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true">
+          <path d="M2 3h23l-5 7 5 7H2" fill="#ffbc15" />
+          <path d="M2 1v28" stroke="currentColor" stroke-width="3" /></svg
+        >Flag Drop</a
+      >
+      <nav><a href="#pickups">Explore map ↓</a><a href="#notes">Methodology</a></nav>
+    </header>
+    <main>
+      <p id="status" role="status">Loading trip records…</p>
+      <article hidden>
+        <div class="hero">
+          <div>
+            <div class="tag">NYC trip stories &nbsp; / &nbsp; 01</div>
+            <h1>Congestion pricing,<br />one year on</h1>
+            <p class="intro">
+              Yellow taxi trips into Manhattan’s congestion zone were rising before the toll. In 2025, that
+              growth accelerated while ride-hail trips fell.
+            </p>
+            <div id="totals"></div>
+            <small>Inbound trips · 2024 to 2025</small>
+          </div>
+          <figure>
+            <div
+              id="inset"
+              role="img"
+              aria-label="Lower Manhattan taxi zones classified as inside the congestion zone"
+            ></div>
+            <figcaption><i></i>Inside the zone <i class="boundary"></i>Boundary zones</figcaption>
+          </figure>
+        </div>
+
+        <nav class="chapters" aria-label="Story sections">
+          <a href="#trips">Trips</a><a href="#timing">Hours</a><a href="#travel">Speed</a>
+          <a href="#fares">Fares</a><a href="#pickups">Map</a><a href="#notes">Notes</a>
+        </nav>
+        <section id="trips" class="spread">
+          <div>
+            <div class="tag">01 / Volume</div>
+            <h2>Trips into the zone</h2>
+            <p>
+              New York began charging the toll on January 5, 2025. Ride-hail still carried most inbound trips
+              that year, even as yellow taxis gained ground.
+            </p>
+            <p class="finding" id="latest"></p>
+          </div>
+          <div>
+            <h3>Monthly inbound trips</h3>
+            <div class="legend"></div>
+            <div id="volume"></div>
+            <div id="recent"></div>
+          </div>
+        </section>
+        <section id="timing" class="spread">
+          <div>
+            <div class="tag">02 / Timing</div>
+            <h2>When did trips start?</h2>
+            <p>
+              On weekdays, both services peaked at 8 am. On weekends, the busiest hours shifted to late
+              afternoon and early evening.
+            </p>
+          </div>
+          <div>
+            <h3>Share of inbound trips by pickup hour</h3>
+            <div class="controls">
+              <label
+                >Day type
+                <select id="day">
+                  <option value="weekday">Weekday</option>
+                  <option value="weekend">Weekend</option>
+                </select></label
+              >
+              <div class="keys">
+                <span
+                  ><svg width="26" height="8" aria-hidden="true">
+                    <line
+                      x1="0"
+                      y1="4"
+                      x2="26"
+                      y2="4"
+                      stroke="currentColor"
+                      stroke-width="2.5"
+                      stroke-dasharray="5,4"
+                    /></svg
+                  >2024</span
+                >
+                <span
+                  ><svg width="26" height="8" aria-hidden="true">
+                    <line x1="0" y1="4" x2="26" y2="4" stroke="currentColor" stroke-width="2.5" /></svg
+                  >2025</span
+                >
+              </div>
+            </div>
+            <div id="hours"></div>
+            <small
+              >Each line adds up to 100% for the selected day type. All times are local to New York.</small
+            >
+          </div>
+        </section>
+        <section id="travel" class="spread">
+          <div>
+            <div class="tag">03 / Travel time</div>
+            <h2>Did trips get faster?</h2>
+            <p>Yellow taxis recorded about 5% fewer minutes per mile in 2025. Ride-hail barely changed.</p>
+            <p class="finding">
+              <strong>The traffic picture is less clear.</strong> Changes in fares and how vendors recorded
+              trips complicate the taxi comparison.
+            </p>
+            <details>
+              <summary>Why the taxi numbers need care</summary>
+              <p>
+                <strong>More upfront fares.</strong> Flex Fare trips, booked in an app at a fixed price,
+                recorded fewer minutes per mile than metered rides. Their share of yellow trips inside the
+                zone rose from about 10% to 21%.
+              </p>
+              <p>
+                <strong>Different vendor records.</strong> One of the two yellow taxi vendors began reporting
+                faster metered trips even overnight, when traffic was already light. The other vendor showed
+                no such shift.
+              </p>
+            </details>
+          </div>
+          <div>
+            <h3>Minutes per mile inside the zone</h3>
+            <div class="legend"></div>
+            <div id="pace"></div>
+            <div id="speed"></div>
+            <small
+              >Lower values mean faster trips. Both endpoints were inside the zone, though the route may have
+              left it.</small
+            >
+          </div>
+        </section>
+        <section id="fares">
+          <div class="tag">04 / Money</div>
+          <h2>What riders and drivers saw</h2>
+          <p>
+            Base fares rose for both services. The central business district (CBD) fee appears separately.
+            These records can’t tell us who ultimately bore the cost of the toll.
+          </p>
+          <div id="money"></div>
+          <small>All routes included. A dash indicates missing data.</small>
+          <details>
+            <summary>How to compare fares and driver pay</summary>
+            <p>
+              We average fares and ride-hail driver pay over trips with a recorded fare. Trip length and route
+              mix can move those averages. Yellow taxi fares also mix metered rides with upfront Flex Fare
+              bookings, which became more common in 2025.
+            </p>
+          </details>
+        </section>
+        <section id="pickups">
+          <div class="tag">05 / Geography</div>
+          <h2>Where pickups changed</h2>
+          <p>
+            Compare all pickups in each taxi zone, regardless of destination. Choose a service, then tap the
+            map or select a zone for its annual counts.
+          </p>
+          <div class="explore">
+            <div>
+              <div id="map"></div>
+              <div class="scale"></div>
+              <div class="ticks"><span>−100k or less</span><span>0</span><span>+100k or more</span></div>
+              <small>Gray areas lack a comparison.</small>
+            </div>
+            <aside>
+              <label
+                >Service<select id="service">
+                  <option value="yellow">Yellow taxi</option>
+                  <option value="fhvhv">Ride-hail</option>
+                </select></label
+              >
+              <label>Pickup zone<select id="zone"></select></label>
+              <div id="detail" aria-live="polite"></div>
+            </aside>
+          </div>
+        </section>
+        <section id="notes" class="spread">
+          <div>
+            <h2>Methodology</h2>
+            <p id="coverage"></p>
+            <p>
+              January 2025 includes four days before tolling. The records exclude private cars and transit.
+              Year-to-year comparisons cannot isolate the effect of pricing.
+            </p>
+          </div>
+          <div>
+            <details>
+              <summary>Which trips count as inbound?</summary>
+              <p>
+                We classify taxi zones by the share of trips within each zone that recorded a congestion fee.
+                We count 38 zones as inside and six along 59th Street as boundary zones.
+              </p>
+              <p>
+                Inbound trips end inside and start outside, in a boundary zone or at an unknown location. Some
+                may never have crossed the toll boundary.
+              </p>
+            </details>
+            <details>
+              <summary>How is travel time calculated?</summary>
+              <p>
+                We divide total minutes by total miles, excluding missing or nonpositive distances and implied
+                speeds over 80 mph.
+              </p>
+            </details>
+            <details>
+              <summary>Why don’t map totals match citywide counts?</summary>
+              <p>
+                The map omits trips without a mapped pickup zone. It includes all destinations, while the
+                inbound charts only count trips ending inside the zone from other or unknown areas.
+              </p>
+            </details>
+          </div>
+          <footer>
+            <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC TLC trip records ↗</a>
+            · <a href="/">Back to Flag Drop</a>
+          </footer>
+        </section>
+      </article>
+      <noscript>Enable JavaScript to view the story.</noscript>
+    </main>
+  </body>
+</html>

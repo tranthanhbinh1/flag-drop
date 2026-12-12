@@ -1,9 +1,3 @@
-"""Yellow standardize on hand-made raw rows: one row per rule, so a failing test names the broken rule.
-
-Every rule test runs against each raw layout (2009, 2010, 2011+). Tests describe changes with
-Silver column names; `Layout.raw` translates them to that layout's raw names and encodings.
-"""
-
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -17,10 +11,10 @@ from flag_drop.transformation.silver.yellow import standardize
 
 @dataclass(frozen=True)
 class Layout:
-    month: str  # the partition every test row belongs to; GOOD trips start on the 15th at 08:00
-    schema: pl.Schema  # raw column names and dtypes, as TLC publishes them
-    good_trip: dict  # a clean 15-minute trip
-    names: dict[str, str]  # Silver name -> raw name, for the columns tests change
+    month: str
+    schema: pl.Schema
+    good_trip: dict
+    names: dict[str, str]
 
     @property
     def year(self) -> int:
@@ -30,13 +24,12 @@ class Layout:
         return datetime(self.year, int(self.month[5:]), day, hour, minute)
 
     def raw(self, *changes: dict) -> pl.DataFrame:
-        """One raw row per dict: good_trip with that dict's values swapped in."""
         rows = [self.good_trip | {self.names[k]: self._encode(self.names[k], v) for k, v in c.items()} for c in changes]
         return pl.DataFrame(rows, schema=self.schema)
 
     def _encode(self, raw_name: str, value: object) -> object:
         if isinstance(value, datetime) and self.schema[raw_name] == pl.String:
-            return value.strftime("%Y-%m-%d %H:%M:%S")  # 2009/2010 store timestamps as text
+            return value.strftime("%Y-%m-%d %H:%M:%S")
         return value
 
     def run(self, *changes: dict) -> pl.DataFrame:
@@ -75,14 +68,14 @@ Y2009 = Layout(
         "Trip_Distance": 2.5,
         "Start_Lon": -73.985,
         "Start_Lat": 40.758,
-        "Rate_Code": None,  # never filled in 2009
+        "Rate_Code": None,
         "store_and_forward": 0.0,
         "End_Lon": -73.965,
         "End_Lat": 40.776,
         "Payment_Type": "Cash",
         "Fare_Amt": 8.5,
         "surcharge": 0.0,
-        "mta_tax": None,  # MTA tax starts 2009-03
+        "mta_tax": None,
         "Tip_Amt": 0.0,
         "Tolls_Amt": 0.0,
         "Total_Amt": 8.5,
@@ -92,6 +85,7 @@ Y2009 = Layout(
         "pickup_ts": "Trip_Pickup_DateTime",
         "dropoff_ts": "Trip_Dropoff_DateTime",
         "passenger_count": "Passenger_Count",
+        "trip_distance": "Trip_Distance",
         "store_and_fwd": "store_and_forward",
         "payment_type": "Payment_Type",
         "fare_amount": "Fare_Amt",
@@ -147,6 +141,7 @@ Y2010 = Layout(
         "pickup_ts": "pickup_datetime",
         "dropoff_ts": "dropoff_datetime",
         "passenger_count": "passenger_count",
+        "trip_distance": "trip_distance",
         "store_and_fwd": "store_and_fwd_flag",
         "payment_type": "payment_type",
         "fare_amount": "fare_amount",
@@ -204,6 +199,7 @@ Y2024 = Layout(
         "pickup_ts": "tpep_pickup_datetime",
         "dropoff_ts": "tpep_dropoff_datetime",
         "passenger_count": "passenger_count",
+        "trip_distance": "trip_distance",
         "store_and_fwd": "store_and_fwd_flag",
         "fare_amount": "fare_amount",
         "airport_fee": "Airport_fee",
@@ -222,9 +218,6 @@ def layout(request) -> Layout:
 
 def flags_set(row: dict) -> set[str]:
     return {f for f in SILVER_YELLOW.flags if row[f]}
-
-
-# --- every layout ---------------------------------------------------------------------------------
 
 
 def test_good_trip_is_valid_and_passes_the_contract(layout: Layout):
@@ -261,7 +254,7 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ("dropoff-before-pickup", lambda y: {"dropoff_ts": y.ts(15, 7, 50)}, "is_non_positive_duration"),
     ("zero-fare", lambda _: {"fare_amount": 0.0}, "is_non_positive_fare"),
     ("negative-fare", lambda _: {"fare_amount": -14.2}, "is_non_positive_fare"),
-    ("null-fare", lambda _: {"fare_amount": None}, "is_non_positive_fare"),  # missing counts as invalid
+    ("null-fare", lambda _: {"fare_amount": None}, "is_non_positive_fare"),
     (
         "pickup-in-previous-month",
         lambda y: {"pickup_ts": datetime(y.year - 1, 12, 31, 23, 50), "dropoff_ts": y.ts(1, 0, 5)},
@@ -269,22 +262,23 @@ RULES: list[tuple[str, Callable[[Layout], dict], str]] = [
     ),
     ("zero-passengers", lambda _: {"passenger_count": 0}, "is_passenger_count_invalid"),
     ("seven-passengers", lambda _: {"passenger_count": 7}, "is_passenger_count_invalid"),
-    ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),  # missing = flagged
+    ("null-passengers", lambda _: {"passenger_count": None}, "is_passenger_count_invalid"),
+    ("zero-distance", lambda _: {"trip_distance": 0.0}, "is_distance_invalid"),
+    ("null-distance", lambda _: {"trip_distance": None}, "is_distance_invalid"),
+    ("faster-than-80-mph", lambda _: {"trip_distance": 25.0}, "is_distance_invalid"),
 ]
 
 
 @pytest.mark.parametrize(("change", "flag"), [(c, f) for _, c, f in RULES], ids=[i for i, _, _ in RULES])
 def test_each_rule_sets_only_its_own_flag(layout: Layout, change: Callable[[Layout], dict], flag: str):
     df = layout.run(change(layout))
-    validate_silver(df, SILVER_YELLOW, layout.month)  # flagged rows still meet the contract
+    validate_silver(df, SILVER_YELLOW, layout.month)
     row = df.row(0, named=True)
     assert flags_set(row) == {flag}
-    # Field flags mark one unusable field; the trip itself still counts.
     assert row["is_valid_trip"] is (flag in SILVER_YELLOW.field_flags)
 
 
 def test_flex_fare_trip_without_passenger_count_is_valid(layout: Layout):
-    """Flex Fare trips (payment_type 0) never record passenger_count; they are real trips."""
     row = layout.run({"passenger_count": None}).row(0, named=True)
     assert row["is_passenger_count_invalid"] is True
     assert row["is_valid_trip"] is True
@@ -302,19 +296,16 @@ def test_rows_are_flagged_not_dropped(layout: Layout):
     assert flags_set(df.row(1, named=True)) == {"is_non_positive_fare", "is_passenger_count_invalid"}
 
 
-# --- per-layout encodings -------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("layout_", "raw_value", "expected"),
     [
         (Y2024, "Y", True),
         (Y2024, "N", False),
         (Y2024, None, None),
-        (Y2009, 1.0, True),  # 2009: floats
+        (Y2009, 1.0, True),
         (Y2009, 0.0, False),
         (Y2009, None, None),
-        (Y2010, "Y", True),  # 2010: every spelling at once
+        (Y2010, "Y", True),
         (Y2010, "1", True),
         (Y2010, "1.0", True),
         (Y2010, "N", False),
@@ -373,7 +364,6 @@ def test_2009_surcharge_becomes_extra_and_rate_code_stays_null():
 
 
 def test_2010_feb_mar_variant_int_rate_code_and_stray_index():
-    """2010-02/03 store rate_code as Int64 and carry pandas' `__index_level_0__`."""
     raw = Y2010.raw({}).with_columns(pl.col("rate_code").cast(pl.Int64), pl.lit(0).alias("__index_level_0__"))
     df = standardize(raw, "2010-02", "yellow_tripdata_2010-02.parquet")
     assert df["rate_code_id"].item() == 1
@@ -384,24 +374,16 @@ def test_2023_airport_fee_rename():
     assert Y2024.run({"airport_fee": 1.75})["airport_fee"].item() == 1.75
 
 
-# --- Flex Fare placeholder fares (is_fare_unrecorded) ---------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("change", "flags", "valid"),
     [
-        # vendor 2's 2025 Flex Fare rows: fare = -(surcharges), small positive total -> real trip, no fare
         ({"payment_type": 0, "fare_amount": -4.75, "total_amount": 4.20}, {"is_fare_unrecorded"}, True),
         ({"payment_type": 0, "fare_amount": -1.0, "total_amount": 3.0}, {"is_fare_unrecorded"}, True),
-        # refunds/voids: negative fare and total -> not a real trip
         ({"payment_type": 0, "fare_amount": -4.75, "total_amount": -5.0}, {"is_non_positive_fare"}, False),
         ({"payment_type": 4, "fare_amount": -12.8, "total_amount": -18.55}, {"is_non_positive_fare"}, False),
-        # the pattern needs Flex Fare: other payment types with a negative fare stay invalid
         ({"payment_type": 1, "fare_amount": -4.75, "total_amount": 4.20}, {"is_non_positive_fare"}, False),
         ({"payment_type": None, "fare_amount": -4.75, "total_amount": 4.20}, {"is_non_positive_fare"}, False),
-        # zero fare on a Flex Fare trip is not the placeholder pattern
         ({"payment_type": 0, "fare_amount": 0.0, "total_amount": 4.20}, {"is_non_positive_fare"}, False),
-        # a normal Flex Fare trip
         ({"payment_type": 0, "fare_amount": 20.59, "total_amount": 25.02}, set(), True),
     ],
     ids=[
@@ -424,8 +406,16 @@ def test_flex_fare_placeholder_fares(change: dict, flags: set[str], valid: bool)
 
 
 def test_legacy_layouts_never_match_the_flex_pattern():
-    """2009/2010 have no payment_type 0; a negative fare there is always a non-positive fare."""
     for layout_ in (Y2009, Y2010):
         row = layout_.run({"fare_amount": -4.75}).row(0, named=True)
         assert row["is_fare_unrecorded"] is False
         assert row["is_non_positive_fare"] is True
+
+
+def test_80_mph_is_still_a_plausible_distance(layout: Layout):
+    assert layout.run({"trip_distance": 20.0})["is_distance_invalid"].item() is False
+
+
+def test_a_non_positive_duration_is_not_also_a_distance_error(layout: Layout):
+    row = layout.run({"dropoff_ts": layout.ts(15, 8, 0)}).row(0, named=True)
+    assert (row["is_non_positive_duration"], row["is_distance_invalid"]) == (True, False)

@@ -1,8 +1,3 @@
-{#
-  Restricts a monthly-partitioned mart to the months Dagster is materializing. Dagster passes
-  `min_date` (inclusive) and `max_date` (exclusive) as dbt vars, both month starts; a single-run
-  backfill passes the whole range. Without vars (plain `dbt build`) every month is built.
-#}
 {% macro partition_window(column) -%}
     {%- if var("min_date", none) is not none -%}
         {{ column }} >= date '{{ var("min_date") }}'

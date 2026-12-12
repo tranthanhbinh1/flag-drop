@@ -44,7 +44,6 @@ def _create_secret(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def _tables_under(con: duckdb.DuckDBPyConnection, root: str, pattern: str) -> list[str]:
-    """Distinct first path segment below `root` of every file matching `root/pattern`."""
     files = [f for (f,) in con.execute("select file from glob(?)", [f"{root}/{pattern}"]).fetchall()]
     return sorted({f[len(root) + 1 :].split("/")[0] for f in files})
 

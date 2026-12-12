@@ -1,11 +1,3 @@
--- For every file month built in Gold, each Silver row is accounted for exactly once:
--- quality mart rows = Silver rows; fact trips = Silver valid trips;
--- fact flagged + out-of-period = Silver flagged (out-of-period trips live only in the
--- quality mart).
--- (service, month) pairs not built yet are skipped, so a partial (per-month) build
--- still passes.
--- Match on both: Silver can hold a month for one service that Gold has only built for
--- the other.
 -- Reads three models, so dagster-dbt needs `dagster.ref` to load it as an asset check
 -- (on the fact) instead of only running it inside `dbt build`.
 {{ config(meta={"dagster": {"ref": {"name": "fct_trips_daily_zone"}}}) }}

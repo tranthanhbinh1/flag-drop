@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 
 import polars as pl
 
-from .schemas import PARTITION_COLUMN, SILVER_FHVHV, month_start
+from .schemas import PARTITION_COLUMN, SILVER_FHVHV, distance_invalid, month_start
 
 RENAME = {
     "request_datetime": "request_ts",
@@ -58,6 +58,7 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
             (pl.col("trip_duration_min") <= 0).fill_null(True).alias("is_non_positive_duration"),
             (pl.col("pickup_ts").dt.strftime("%Y-%m") != source_month).fill_null(True).alias("is_out_of_period"),
             (pl.col("base_passenger_fare") <= 0).fill_null(True).alias("is_non_positive_fare"),
+            distance_invalid("trip_miles"),
         )
         .with_columns(
             (~pl.any_horizontal(SILVER_FHVHV.trip_flags)).alias("is_valid_trip"),

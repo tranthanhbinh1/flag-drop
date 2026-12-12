@@ -35,6 +35,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check story calculations and published extracts
+        run: |
+          node --test tests/congestion.test.mjs
+          node tools/check_site_extracts.mjs
+
       # setup-uv publishes no floating major tag (only vX.Y.Z), so pin the release; Dependabot bumps it.
       - uses: astral-sh/setup-uv@v10.4.0
         with:

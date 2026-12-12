@@ -24,14 +24,27 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ["yellow", "fhvhv"]
+                values: ["yellow", "green", "fhv", "fhvhv"]
       - name: trips
-        description: Trips with is_valid_trip. Denominator for trip_miles and trip_duration_min.
+        description: >
+          Trips with is_valid_trip. Denominator for trip_duration_min, except fhv before 2017-06 (pickup-only
+          records have no duration).
         data_tests: [not_null]
+      - name: trips_with_distance
+        description: >
+          Valid trips with a usable distance (not is_distance_invalid: zero, or faster than 80 mph over the
+          trip; ~0.03% of yellow trips carried 40-50% of its raw miles). Denominator for trip_miles; minutes
+          per mile = trip_duration_min_with_distance / trip_miles. 0 for fhv (no distance recorded).
+        data_tests: [not_null]
+      - name: trip_miles
+        description: Sum of trip distance over trips_with_distance.
+      - name: trip_duration_min_with_distance
+        description: Sum of trip_duration_min over trips_with_distance, the numerator for minutes per mile.
       - name: trips_with_fare
         description: >
-          Valid trips with a recorded fare: all of them except yellow Flex Fare trips with placeholder money
-          fields (is_fare_unrecorded, ~2M in 2025). Denominator for every money column and for
+          Valid trips with a recorded fare: all of them except is_fare_unrecorded trips (yellow Flex Fare
+          placeholders, ~2M in 2025; green vendor 6, whose fare_amount is a flat placeholder). Denominator for
+          every money column and for
           tipped_trips / cbd_charged_trips.
         data_tests: [not_null]
       - name: flagged_trips
@@ -41,7 +54,58 @@ models:
         data_tests: [not_null]
       - name: trips_with_passenger_count
         description: >
-          Yellow valid trips with a usable passenger_count (1-6). Flex Fare trips have none. Divide
-          `passengers` by this, not by `trips`. Null for fhvhv.
+          Yellow/green valid trips with a usable passenger_count (1-6). Yellow Flex Fare trips and green trips
+          without meter details have none. Divide `passengers` by this, not by `trips`. Null for fhvhv.
       - name: passengers
         description: Sum of passenger_count over trips_with_passenger_count. Null for fhvhv.
+  - name: fct_trips_hourly_area
+    description: >
+      Valid trips per pickup month, pickup hour, weekday/weekend, pickup and dropoff area relative to the
+      Congestion Relief Zone (inside, boundary, outside, unknown; see stg_taxi_zones.crz_area) and service.
+      Feeds the congestion pricing story; built for every month so pre-toll months compare on the same
+      areas. Same denominators as fct_trips_daily_zone (trips; trips_with_distance for miles; trips_with_fare
+      for money); driver_pay is
+      fhvhv only. Reconciles with fct_trips_daily_zone per service and month.
+    columns:
+      - name: pickup_month
+        description: First day of the pickup month; the partition column (one Parquet file per month).
+        data_tests: [not_null]
+      - name: pickup_hour
+        description: 0-23, local pickup time.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+                quote: false
+      - name: day_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["weekday", "weekend"]
+      - name: pickup_area
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["inside", "boundary", "outside", "unknown"]
+      - name: dropoff_area
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["inside", "boundary", "outside", "unknown"]
+      - name: service
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["yellow", "green", "fhv", "fhvhv"]
+      - name: trips
+        data_tests: [not_null]
+      - name: trips_with_distance
+        description: Valid trips with a usable distance; denominator for trip_miles (see fct_trips_daily_zone).
+        data_tests: [not_null]
+      - name: driver_pay
+        description: Sum of fhvhv driver_pay over trips_with_fare; null for the other services.
