@@ -544,19 +544,20 @@ with 2024.
 | 1. Frontend decision | Plain HTML + Observable Plot ([ADR 0001](adr/0001-frontend.md)) | Done 2026-12-07 |
 | 2. Congestion zone seed | `congestion_relief_zone` seed → `stg_taxi_zones.crz_area` (inside / boundary / outside). From the share of same-zone trips charged the CBD fee (fhvhv + yellow, 2025-02..2026-09): 38 zones inside (80–99%), 6 boundary zones at 59th St (13–50%), the rest ≤ 3%. Cross-check on fhvhv: trips touching an inside zone are charged 98–99.6% of the time, outside→outside 1.2% (through-trips) | Done 2026-12-07 |
 | 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Done 2026-12-07 (213 months, 336k rows; totals match `fct_trips_daily_zone` for all 598 service-months) |
-| 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Built 2026-12-07; regenerate after the distance fix |
+| 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Done 2026-12-12 (regenerated after the distance fix) |
 | 5. Page | `site/congestion/`: trips into the zone 2024 vs 2025 by service; hour-of-day profile; minutes per mile inside the zone; fees paid; fares vs fhvhv driver pay (who absorbed the fee); zone map of the change; caveats (TLC covers taxis and for-hire cars only, not private cars or transit). Linked from the home page | To do |
 | 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
 
 Steps 2–3 don't depend on the frontend and come first.
 
-**Implausible trip distances (found 2026-12-07; fix built, Silver rerun to do).** ~1,000 yellow trips a month
+**Implausible trip distances (found 2026-12-07; fixed 2026-12-12).** ~1,000 yellow trips a month
 (0.03%) imply more than 80 mph and carried 40–50% of yellow's miles (a 9-minute Midtown trip recorded as 276,423
 miles); in green 0.3% of trips carried over 80% of the miles; fhvhv ≤ 26 a month. Yellow inside the zone read
-3–5 min/mile, 7–9 without them (fhvhv 6.5–8). Fix: Silver field flag `is_distance_invalid` (decision log). To
-apply: rerun Silver yellow, green and fhvhv for every month (the first run of each adds the column to the
-table), then Gold `fct_trips_daily_zone`, `fct_trips_hourly_area`, `fct_trip_quality_monthly`, then
-`make site-extracts`.
+3–5 min/mile, 7–9 without them (fhvhv 6.5–8). Fix: Silver field flag `is_distance_invalid` (decision log). Applied
+2026-12-12: Silver rerun (all months; flag set on 0.81% of valid yellow trips, 1.72% green, 0.05% fhvhv),
+Gold rebuilt (trip totals unchanged, facts still reconcile). Yellow inside the zone now reads 7.1–9.0 min/mile
+and follows fhvhv's seasonal pattern. Lesson: after adding a Silver column, rebuild the dbt views on the way up
+too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` also selects raw and Silver.
 
 ## 12. Carry-over from `lakehouse`
 
