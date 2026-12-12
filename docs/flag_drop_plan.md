@@ -546,12 +546,12 @@ with 2024.
 | 2. Congestion zone seed | `congestion_relief_zone` seed → `stg_taxi_zones.crz_area` (inside / boundary / outside). From the share of same-zone trips charged the CBD fee (fhvhv + yellow, 2025-02..2026-09): 38 zones inside (80–99%), 6 boundary zones at 59th St (13–50%), the rest ≤ 3%. Cross-check on fhvhv: trips touching an inside zone are charged 98–99.6% of the time, outside→outside 1.2% (through-trips) | Done 2026-12-07 |
 | 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Done 2026-12-07 (213 months, 336k rows; totals match `fct_trips_daily_zone` for all 598 service-months) |
 | 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Done 2026-12-12 (regenerated after the distance fix) |
-| 5. Page | `site/congestion/` linked from home, with trip trends, hourly profiles, minutes per mile, recorded fees, fares, ride-hail driver pay and a pickup map. See 5a–5c below. | To do |
+| 5. Page | `site/congestion/` linked from home, with trip trends, hourly profiles, minutes per mile, recorded fees, fares, ride-hail driver pay and a pickup map. See 5a–5c below. | Done 2026-12-13 (locally; review items resolved) |
 | 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
 
-#### M3 remaining work (planned 2026-12-13)
+#### M3 story implementation and release (2026-12-13)
 
-Finish steps 5–6 before starting M4. Use the committed extracts and ADR 0001's static page pattern.
+Step 5 is complete locally. Step 6 remains before M4. The page uses the committed extracts and ADR 0001's static page pattern.
 No new mart or backfill is needed for the comparisons below.
 
 **5a. Verify the lead and define the measures.** Compare calendar years 2024 and 2025. The January
@@ -586,11 +586,13 @@ in a small testable module. Derive the text figures and charts from the same tot
    rows for 263 outlines and one yellow row lacks a 2025 count. Unmapped pickups mean the map
    totals will differ from citywide totals.
 
-**5c. Verify before release.** Extend `tools/check_site_extracts.mjs` to check both years, all
-24 hours per profile, and monthly versus hourly trip totals by year, service and flow. Test the
-calculation module with unequal denominators, nulls and missing zones. Run the checks and preview
-with `make site`. At phone and desktop widths check navigation both ways, readable labels, map
-selection by touch and keyboard, text summaries, and a visible error if an extract fails to load.
+**5c. Verify before release.** `tests/test_site_data.py::test_committed_congestion_extracts_agree` checks
+the committed extracts: both years complete, all 24 hours per profile, and monthly versus hourly trip totals
+by year, service and flow. `make test-site` (`node --test tests/congestion.test.mjs`, part of `make check`
+and CI) covers unequal denominators, nulls and missing zones. `tools/check_site_extracts.mjs` stays the
+deploy build's presence check only, independent of the page's code. Preview with `make site`. Local Chrome checks
+covered widths of 320, 375, 768 and 1200 px, navigation both ways, day and service changes, map
+selection by simulated touch and keyboard, and a visible error on a missing hourly extract.
 
 **6. Release and close M3.** Check the Workers branch preview against the table above. After merge
 to `main`, verify the production home link, direct load of `/congestion/`, charts, map and extract
@@ -815,3 +817,16 @@ too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` al
   Silver rather than Gold so every quality rule lives in one place, like `is_passenger_count_invalid`. Existing
   tables get the column from the asset (`add_missing_columns`) before the first rerun writes; months not yet
   rerun read it as null.
+- **2026-12-13 — Yellow's faster 2025 pace in the zone is mostly records and mix, not traffic.** Yellow trips
+  within the zone read 8.02 → 7.65 min/mile (−4.6%); ride-hail 7.19 → 7.14 (−0.7%). Split in Silver (valid,
+  usable distance, both ends inside, 2024 vs 2025): Flex Fare trips (`payment_type = 0`) record fewer minutes
+  per mile than metered ones (vendor 2 daytime 6.9 vs 8.4) and grew from 1.6M to 3.9M (~10% → 21% of yellow
+  trips within the zone), worth ~2 points of the drop. Vendor 2's metered trips fell 7.3% overnight (1–5 am),
+  converging on vendor 1 (6.29 → 5.83 vs 5.57 → 5.54), while vendor 1 metered changed −0.5% overnight and
+  −1.2% by day; a recording change at vendor 2 is the likely cause (inferred, not confirmed). Like-for-like
+  series (vendor 1 metered, ride-hail) move ≤ ~1%, less than ride-hail's 2023 → 2024 change (+2.4%). The page
+  keeps both lines and says the records show no clear change in travel time inside the zone.
+- **2026-12-13 — Story 1 review fixes.** The lede is computed from the extracts and states the trend before
+  the toll (yellow inbound +7.2% in 2024, +16.8% in 2025; ride-hail −0.6% then −3.8%) and 2026 so far, so
+  2025's change isn't read as the toll's whole effect. The map's decrease color is red, not a service color.
+  Extract reconciliation moved from the deploy check to pytest; `make check` runs the page's Node tests.

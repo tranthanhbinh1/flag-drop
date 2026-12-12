@@ -55,6 +55,9 @@
   h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -.02em; }
   .lede { font-size: 18px; color: var(--muted); max-width: 680px; margin: 0 0 36px; }
   .lede strong { color: var(--text); font-weight: 600; }
+  .story { display:block; color:inherit; text-decoration:none; border-left:5px solid var(--accent);
+    padding:14px 18px; background:var(--surface); margin:0 0 32px; font-weight:650; }
+  .story:hover { text-decoration:underline; }
 
   .stats {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -78,6 +81,10 @@
 
   .notes { border-top: 1px solid var(--rule); margin-top: 36px; padding-top: 18px; font-size: 14px; color: var(--muted); }
   .notes p { margin: 0 0 10px; max-width: 760px; }
+  .notes details { border-bottom: 1px solid var(--rule); }
+  .notes summary { cursor:pointer; padding:14px 0; font-size:16px; font-weight:600; color:var(--text); }
+  .notes details p { font-size:16px; line-height:1.65; max-width:65ch; }
+  .notes details:last-of-type { margin-bottom:20px; }
   .notes a { color: inherit; }
   .error { color: #c0392b; }
 </style>
@@ -86,10 +93,11 @@
 </head>
 <body>
 <main>
-  <p class="kicker">Flag Drop · work in progress</p>
+  <p class="kicker">Flag Drop</p>
   <h1>Every New York taxi and ride-hail trip, since 2009</h1>
   <p class="lede" id="lede">Loading the numbers…</p>
 
+  <a class="story" href="/congestion/">Read the story · Congestion pricing, one year on →</a>
   <section class="stats" id="stats" aria-label="Headline numbers"></section>
 
   <figure>
@@ -106,16 +114,17 @@
   </figure>
 
   <div class="notes">
-    <p><strong>Ride-hail before 2019:</strong> the city publishes for-hire trips from 2015. Until January 2019 the apps
-      (Uber, Lyft, Via, Juno) reported them in the general for-hire dataset, together with black cars and car services that
-      the data doesn't tell apart, so the purple line includes those until then. From February 2019 the apps have their own
-      dataset, and the line counts only them; the remaining car-service trips are counted in the totals but not drawn.</p>
-    <p><strong>What counts:</strong> trips with a positive duration, picked up in the month of the file they were
-      published in; taxi trips also need a positive fare. Until mid-2017 for-hire bases recorded pickups only, so those trips
-      count without a duration. Records that fail these checks are kept and counted separately, not shown here.</p>
+    <details><summary>What does the purple line include before 2019?</summary>
+      <p>The city began publishing for-hire trips in 2015. Through January 2019, it grouped app bookings with black cars and other car services. The records don’t distinguish them, so the purple line includes all three.</p>
+      <p>From February 2019, the line counts only high-volume ride-hail apps. Other car services still contribute to the overall trip count.</p>
+    </details>
+    <details><summary>Which trips count?</summary>
+      <p>We count trips with a positive duration and a pickup in the month of the published file. Taxi trips also need a positive fare. Until mid-2017, for-hire bases recorded pickups only, so we include those trips without a duration.</p>
+      <p>We keep records that fail these checks and count them separately.</p>
+    </details>
     <p>Source: <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC Taxi &amp; Limousine Commission trip records</a>.
       Built with Polars, Delta Lake, DuckDB, dbt and Dagster:
-      <a href="https://github.com/tranthanhbinh1/flag-drop">source on GitHub</a>. Stories coming soon.</p>
+      <a href="https://github.com/tranthanhbinh1/flag-drop">source on GitHub</a>.</p>
     <p id="asof"></p>
   </div>
 </main>
@@ -160,7 +169,7 @@
   function renderText(data, s) {
     document.getElementById("lede").innerHTML =
       `<strong>${humanCount(s.total)} trips</strong> from ${monthLabel(data.first_month)} to ${monthLabel(data.last_month)}, ` +
-      `rebuilt from the city's public trip records. This is the first slice of the project; the stories come next.`;
+      `rebuilt from the city's public trip records.`;
 
     const stats = [
       [humanCount(s.total), "trips analysed"],

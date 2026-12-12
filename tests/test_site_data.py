@@ -6,7 +6,11 @@ import duckdb
 import pytest
 
 from flag_drop.site_data import (
+    AFTER_YEAR,
+    BEFORE_YEAR,
     EXTRACTS,
+    HOURLY_SERVICES,
+    SITE_EXTRACTS_DIR,
     congestion_hourly,
     congestion_monthly,
     congestion_zones,
@@ -165,3 +169,23 @@ def test_every_extract_has_a_builder_and_a_deploy_check():
     check = (Path(__file__).resolve().parents[1] / "tools" / "check_site_extracts.mjs").read_text()
     for name in EXTRACTS:
         assert f"site/extracts/{name}" in check
+
+
+def _committed(name: str) -> list[dict]:
+    return json.loads((SITE_EXTRACTS_DIR / name).read_text())["rows"]
+
+
+def test_committed_congestion_extracts_agree():
+    """The page derives one story from two files: both years complete, and the same trips in each."""
+    monthly, hourly = _committed("congestion_monthly.json"), _committed("congestion_hourly.json")
+    flows = ("into", "within", "out_of", "elsewhere")
+    for service in HOURLY_SERVICES:
+        for year in (BEFORE_YEAR, AFTER_YEAR):
+            for flow in flows:
+                key = (service, year, flow)
+                months = [r for r in monthly if (r["service"], int(r["month"][:4]), r["flow"]) == key]
+                hours = [r for r in hourly if (r["service"], r["year"], r["flow"]) == key]
+                assert sorted(r["month"][5:] for r in months) == [f"{m:02d}" for m in range(1, 13)], key
+                for day in ("weekday", "weekend"):
+                    assert sorted(r["hour"] for r in hours if r["day_type"] == day) == list(range(24)), (key, day)
+                assert sum(r["trips"] for r in months) == sum(r["trips"] for r in hours), key
