@@ -144,7 +144,8 @@ Each story is a page. v1 ships the first three.
 
 1. **Congestion pricing, one year on** (flagship). Starting 2025-01-05, Manhattan below 60th St
    charges a toll; `cbd_congestion_fee` appears in 2025 data. Compare 2025 vs 2024 by zone, hour,
-   and service (yellow vs Uber/Lyft): trip volumes into/out of the zone, fares, trip times, who absorbed the fee.
+   and service (yellow vs high-volume ride-hail): trip volumes into/out of the zone, fares, trip times,
+   recorded fees and changes in ride-hail driver pay.
 2. **The rise of ride-hail.** Yellow decline 2011→2019, FHVHV takeover, market share by borough.
    Where did yellow cabs stop going?
 3. **COVID and recovery.** March 2020 collapse, recovery curves by service and borough, what never came back.
@@ -545,10 +546,56 @@ with 2024.
 | 2. Congestion zone seed | `congestion_relief_zone` seed → `stg_taxi_zones.crz_area` (inside / boundary / outside). From the share of same-zone trips charged the CBD fee (fhvhv + yellow, 2025-02..2026-09): 38 zones inside (80–99%), 6 boundary zones at 59th St (13–50%), the rest ≤ 3%. Cross-check on fhvhv: trips touching an inside zone are charged 98–99.6% of the time, outside→outside 1.2% (through-trips) | Done 2026-12-07 |
 | 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Done 2026-12-07 (213 months, 336k rows; totals match `fct_trips_daily_zone` for all 598 service-months) |
 | 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Done 2026-12-12 (regenerated after the distance fix) |
-| 5. Page | `site/congestion/`: trips into the zone 2024 vs 2025 by service; hour-of-day profile; minutes per mile inside the zone; fees paid; fares vs fhvhv driver pay (who absorbed the fee); zone map of the change; caveats (TLC covers taxis and for-hire cars only, not private cars or transit). Linked from the home page | To do |
+| 5. Page | `site/congestion/` linked from home, with trip trends, hourly profiles, minutes per mile, recorded fees, fares, ride-hail driver pay and a pickup map. See 5a–5c below. | To do |
 | 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
 
-Steps 2–3 don't depend on the frontend and come first.
+#### M3 remaining work (planned 2026-12-13)
+
+Finish steps 5–6 before starting M4. Use the committed extracts and ADR 0001's static page pattern.
+No new mart or backfill is needed for the comparisons below.
+
+**5a. Verify the lead and define the measures.** Compare calendar years 2024 and 2025. The January
+2025 total includes four pre-toll days. Show 2023 as context and compare 2026 only with the same
+months of prior years. Use yellow and high-volume ride-hail (`fhvhv`) throughout.
+
+| Trips classified as `into` | 2024 | 2025 | Change |
+|---|---:|---:|---:|
+| Yellow | 5,954,802 | 6,955,989 | +16.8% |
+| High-volume ride-hail | 19,731,371 | 18,975,308 | −3.8% |
+
+These counts agree across the committed monthly and hourly extracts. Lead with the divergence.
+In `etl/flag_drop/site_data.py`, `into` means an inside dropoff with a pickup classified as outside,
+boundary or unknown. The extracts cannot isolate confirmed crossings. Explain the fee-based zone
+classification and avoid attributing changes to the toll. TLC records omit private cars and transit.
+
+**5b. Build `site/congestion/index.html` and link it from `site/index.html`.** Keep calculations
+in a small testable module. Derive the text figures and charts from the same totals.
+
+1. Show annual counts and monthly trends by service. Follow with weekday and weekend pickup-hour
+   profiles from `congestion_hourly.json`. Divide each hour's inbound count by the corresponding
+   year, service and day type's total inbound trips so each profile sums to 100%.
+2. For trips with both endpoints inside (`within`), plot monthly minutes per mile using summed
+   `trip_minutes` divided by summed `trip_miles`. Both fields exclude invalid distances.
+3. Across all flows, show recorded CBD fees and charged-trip counts by service. Compare average
+   fare and, for ride-hail, average driver pay using `trips_with_fare`. Divide totals after
+   aggregation. Show unavailable measures and zero denominators as missing. These aggregates
+   cannot establish who absorbed the fee.
+4. Join `congestion_zones.json` to `taxi_zones.geojson` by zone ID. Map the absolute change in
+   **all pickups** by service with a diverging scale centered on zero. Show both annual counts
+   on selection. Give missing rows and null years a distinct no-data fill. Each service has 261
+   rows for 263 outlines and one yellow row lacks a 2025 count. Unmapped pickups mean the map
+   totals will differ from citywide totals.
+
+**5c. Verify before release.** Extend `tools/check_site_extracts.mjs` to check both years, all
+24 hours per profile, and monthly versus hourly trip totals by year, service and flow. Test the
+calculation module with unequal denominators, nulls and missing zones. Run the checks and preview
+with `make site`. At phone and desktop widths check navigation both ways, readable labels, map
+selection by touch and keyboard, text summaries, and a visible error if an extract fails to load.
+
+**6. Release and close M3.** Check the Workers branch preview against the table above. After merge
+to `main`, verify the production home link, direct load of `/congestion/`, charts, map and extract
+requests. Record the production URL, commit and verification date here before marking M3 done.
+Then start M4 with the 2015–2016 pickup-zone coverage check for story 2 (§14).
 
 **Implausible trip distances (found 2026-12-07; fixed 2026-12-12).** ~1,000 yellow trips a month
 (0.03%) imply more than 80 mph and carried 40–50% of yellow's miles (a 9-minute Midtown trip recorded as 276,423
