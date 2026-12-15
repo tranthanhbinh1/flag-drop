@@ -487,7 +487,7 @@ CREATE DATABASE dagster OWNER dagster;
 | M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
 | M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | Done 2026-12-07, see below |
 | M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | Done 2026-12-13 (ADR 0001; story live at `/congestion/`) |
-| M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots |
+| M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots | Planned 2026-12-15, see below |
 | M5 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story |
 
 Keep M1 deliberately small: one dataset pair, two years, end to end to a deployed placeholder
@@ -597,7 +597,7 @@ selection by simulated touch and keyboard, and a visible error on a missing hour
 **6. Release and close M3.** Check the Workers branch preview against the table above. After merge
 to `main`, verify the production home link, direct load of `/congestion/`, charts, map and extract
 requests. Record the production URL, commit and verification date here before marking M3 done.
-Then start M4 with the 2015–2016 pickup-zone coverage check for story 2 (§14).
+Then start M4 with the 2015–2016 pickup-zone coverage check for story 2 (§14; done, see M4 plan).
 
 **Implausible trip distances (found 2026-12-07; fixed 2026-12-12).** ~1,000 yellow trips a month
 (0.03%) imply more than 80 mph and carried 40–50% of yellow's miles (a 9-minute Midtown trip recorded as 276,423
@@ -607,6 +607,108 @@ miles); in green 0.3% of trips carried over 80% of the miles; fhvhv ≤ 26 a mon
 Gold rebuilt (trip totals unchanged, facts still reconcile). Yellow inside the zone now reads 7.1–9.0 min/mile
 and follows fhvhv's seasonal pattern. Lesson: after adding a Silver column, rebuild the dbt views on the way up
 too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` also selects raw and Silver.
+
+### M4 plan (approved 2026-12-15)
+
+**Pickup-zone coverage check (done 2026-12-15).** Share of valid fhv trips whose pickup zone is null or
+264/265, from `gold.fct_trips_daily_zone` and `silver.fhv`:
+
+| Year | fhv, all bases | fhv, 9 known Uber/Lyft bases | fhv, other bases | yellow |
+|---|---:|---:|---:|---:|
+| 2015 | 29.4% | 0.1% | 76.9% | 1.6% |
+| 2016 | 30.9% | 0.1% | 54.6% | 1.5% |
+| 2017 | 22.2% | 0.0% | 33.9% | 1.6% |
+| 2018 | 14.5% | 0.0% | 23.1% | 1.6% |
+
+The gaps come from whole bases: many report no location at all (100% unknown), and they form a long tail
+(none holds more than 9% of the gaps). The 9 app bases checked (B02510, B02512, B02598, B02617, B02682,
+B02764, B02765, B02835, B02836) have zones from 2015 on. That list is incomplete: "other bases" still
+held 14.0M trips in 2019-01, but all of fhv fell to 1.7M in 2019-02, so most of them are app trips under
+bases not listed (affiliated Uber bases, Via, Juno, Gett). Consequence: the 2026-12-07 rule (all fhv
+through 2019-01 counts as ride-hail) overstates the ride-hail line before 2019-02, and 2015–2016 borough
+splits miss about a third of trips, and not at random.
+
+Plan v3, approved 2026-12-15 after two reviews. Steps run in order unless noted; M4.0 is written down before
+any code.
+
+**M4.0 Methodology.**
+- Classes: `app` (with company), `other`, `unknown`. Every fhv trip lands in exactly one.
+- Evidence order: (1) the base → `hvfhs_license_num` pairs fhvhv records in 2019-02..03, (2) fhv's own
+  `affiliated_base_num`, (3) TLC's base registry, only for bases gone before 2019. A 2019 pairing is
+  checked against the base's earlier history before it is applied to 2015.
+- Temporal assumption: a base keeps one class for 2015-01..2019-01. The seed gets effective dates only if
+  the evidence shows a base switching company.
+- Volume continuity across 2019-01/02 is per day and only a diagnostic, never the acceptance test.
+- Market share: pickup borough. Denominator yellow + green + `app` ride-hail. Unknown zones and `unknown`
+  bases are excluded from the denominator and reported next to it.
+- Coverage gate: a month is usable only if every participating service has a known zone for at least the
+  threshold share of trips; if one fails, that month's borough comparison is suppressed. Run 90%, 95% and
+  98% before fixing the threshold. The earliest usable month is a result, not an assumption.
+- `unknown` bases: measure the per-month distribution first, then write a per-month publication rule.
+- Story 2 has two analyses: yellow's decline 2011–2019 (citywide, yellow only) and ride-hail share
+  from 2015 on.
+- Story 3: recovery index = average daily trips in month m / average daily trips in the same 2019 month
+  × 100. Ride-hail 2019-01 depends on M4.1. Wording: "still below 2019 levels as of <latest month>",
+  not "never came back".
+
+**M4.1a Classification research** (notebook on Silver, no new models).
+- Dispatching × affiliated base pairs in `silver.fhv` by year, after stripping and validating identifiers
+  (`fhv.py` documents malformed affiliated bases).
+- Base → `hvfhs_license_num` pairs from `silver.fhvhv` 2019-02..03.
+- Per base: class, company, evidence, conflicts. Conflicting or thin evidence → `unknown`.
+- Output: `fhv_bases` seed, one row per dispatching base, with an evidence column. The classification
+  rule is the user's to write.
+
+**M4.1b Gold.**
+- `fct_fhv_trips_monthly_base`: month × pickup zone (nulls kept) × dispatching base, full fhv history.
+  Not tagged `monthly`, so it builds unpartitioned in `gold_dbt_assets`; a historical-only model in the
+  monthly job would hit empty windows and the dbt-duckdb placeholder row (decision 2026-12-04). Rebuilt
+  when fhv Silver changes.
+- The seed joins downstream (view `int_fhv_trips__classified`), so a seed edit never rescans Silver.
+
+**M4.2 Reconcile, then switch the home page.**
+- `site_data.py`: ride-hail before 2019-02 = `app` only. `other` and `unknown` stay as their own series,
+  so the headline total doesn't change (tested: equals the pre-switch total).
+- Update the decision-log rules of 2026-12-04 and 2026-12-07.
+
+**Verification, three layers (M4.2–M4.4).**
+- dbt: `app` + `other` + `unknown` = fhv trips in `fct_trips_daily_zone` per month and pickup zone,
+  null zones included.
+- Extract generation: `site_data.py` checks each extract's aggregates against its source mart before
+  writing.
+- CI (offline): committed extracts internally consistent, complete, coverage rule satisfied.
+- Per story page: `node --test` for calculations, nulls, zero denominators and gated months;
+  `tools/check_site_extracts.mjs` extended to the new files; Chrome checks at 320/375/768/1200 px,
+  keyboard use, visible error on a missing extract; a limitations section; branch preview, then
+  production verified and recorded here.
+
+**M4.3 Story 2, "The rise of ride-hail".** The two analyses above, on the M3 page pattern.
+
+**M4.4 Story 3, "COVID and recovery".** Recovery index by service and borough. May go before M4.3, but
+then without ride-hail for 2019-01 until M4.2 is done.
+
+**M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
+
+**M4.6 "How this is built" and public dbt docs.**
+- Page: architecture, lineage, data quality results and costs (§3).
+- `make site-dbt-docs`: `dbt docs generate` locally, static export to `site/dbt/`, committed
+  (`target/` is gitignored and Workers Builds can't reach the homelab).
+- Before committing, scan the files for hostnames, MinIO endpoints, local paths and `.env` values.
+- Refreshed with each extracts regeneration; the build check fails if `site/dbt/index.html` is missing.
+
+**M4.7 Release.** Production verification, screenshots, README.
+
+| Step | Status |
+|---|---|
+| M4.0 Methodology | To do |
+| M4.1a Classification research | To do |
+| M4.1b Gold mart and seed join | To do |
+| M4.2 Home page switch | To do |
+| M4.3 Story 2 | To do |
+| M4.4 Story 3 | To do |
+| M4.5 Home story index | To do |
+| M4.6 How it's built, dbt docs | To do |
+| M4.7 Release | To do |
 
 ## 12. Carry-over from `lakehouse`
 
