@@ -631,40 +631,126 @@ splits miss about a third of trips, and not at random.
 Plan v3, approved 2026-12-15 after two reviews. Steps run in order unless noted; M4.0 is written down before
 any code.
 
-**M4.0 Methodology.**
+**M4.0 Methodology (documented 2026-12-15).**
+
+Use the population in `fct_trips_daily_zone.trips` throughout. Count valid trips in the file month
+(`ds_partition_date`), excluding out-of-period records. Keep trips with missing pickup zones in service
+totals. A missing month is unavailable, never a measured zero.
+
+**Historical classification.** From 2015-01 through 2019-01, count only `app` trips from `fhv`
+as ride-hail. From 2019-02 use `fhvhv` alone. Before 2015, leave ride-hail unavailable.
+
 - Classes: `app` (with company), `other`, `unknown`. Every fhv trip lands in exactly one.
-- Evidence order: (1) the base → `hvfhs_license_num` pairs fhvhv records in 2019-02..03, (2) fhv's own
-  `affiliated_base_num`, (3) TLC's base registry, only for bases gone before 2019. A 2019 pairing is
-  checked against the base's earlier history before it is applied to 2015.
+  Keep missing or unmatched dispatching bases in `unknown`. A trip must never match multiple seed rows.
+- Rule approved 2026-12-15. Accept a unique February–March 2019 dispatch licence match as
+  `app` for the historical window unless contradicted by dispatch evidence. Keep unmatched
+  and conflicting bases `unknown`. Vehicle affiliations and guide-only matches provide context
+  but cannot assign a class under this rule.
 - Temporal assumption: a base keeps one class for 2015-01..2019-01. The seed gets effective dates only if
   the evidence shows a base switching company.
 - Volume continuity across 2019-01/02 is per day and only a diagnostic, never the acceptance test.
-- Market share: pickup borough. Denominator yellow + green + `app` ride-hail. Unknown zones and `unknown`
-  bases are excluded from the denominator and reported next to it.
-- Coverage gate: a month is usable only if every participating service has a known zone for at least the
-  threshold share of trips; if one fails, that month's borough comparison is suppressed. Run 90%, 95% and
-  98% before fixing the threshold. The earliest usable month is a result, not an assumption.
-- `unknown` bases: measure the per-month distribution first, then write a per-month publication rule.
-- Story 2 has two analyses: yellow's decline 2011–2019 (citywide, yellow only) and ride-hail share
-  from 2015 on.
-- Story 3: recovery index = average daily trips in month m / average daily trips in the same 2019 month
-  × 100. Ride-hail 2019-01 depends on M4.1. Wording: "still below 2019 levels as of <latest month>",
-  not "never came back".
 
-**M4.1a Classification research** (notebook on Silver, no new models).
-- Dispatching × affiliated base pairs in `silver.fhv` by year, after stripping and validating identifiers
-  (`fhv.py` documents malformed affiliated bases).
-- Base → `hvfhs_license_num` pairs from `silver.fhvhv` 2019-02..03.
-- Per base: class, company, evidence, conflicts. Conflicting or thin evidence → `unknown`.
-- Output: `fhv_bases` seed, one row per dispatching base, with an evidence column. The classification
-  rule is the user's to write.
+**Coverage and publication.** Compute both diagnostics before filtering to a borough.
+
+| Monthly measure | Numerator | Denominator |
+|---|---|---|
+| Unknown base share | Valid fhv trips classified as `unknown` | All valid fhv trips that month |
+| Known pickup share by service | Service trips with a pickup zone in the lookup from 1 through 263 | All valid trips for that service that month, including unknown pickups |
+
+For historical ride-hail, measure pickup coverage among classified app trips. Null, unmapped, 264
+and 265 pickups lack a usable zone. Zone 1 (Newark Airport) has a known location outside the five
+NYC boroughs. Report it separately from missing locations and exclude it from borough shares.
+
+- Apply the pickup coverage gate citywide by service and month. If any participating service falls
+  below the threshold, suppress the entire month's borough comparison. Test 90%, 95% and 98%.
+  Explain on the page that missing pickups cannot be assigned to boroughs and may be concentrated
+  in particular boroughs even when citywide coverage is high.
+- Compare unrounded shares. A missing or zero coverage denominator fails the gate. Record the first
+  usable month, later gaps and failing services at each threshold. Show gaps in the series.
+- In M4.1a, measure monthly unknown-base shares and the sensitivity of borough comparisons below.
+  M4.1c records the selected coverage threshold and monthly unknown-base rule here before publication.
+
+**Story 2.** Compare annual citywide yellow trip counts for 2011–2019 independently of pickup
+coverage. Require a reported count for every file month from January through December. If any
+month is missing, mark the year unavailable and omit comparisons that depend on it.
+
+From 2015 onward, compute shares for each of the five NYC pickup boroughs in months that pass
+the citywide gate. For a given borough and month, let `A` be ride-hail trips and `D` be the sum
+of yellow, green and ride-hail trips. Exclude other car services and unknown bases. Publish `100 × A / D`
+only when `D > 0`. Report unknown base and pickup counts at the level where they are known.
+
+**Sensitivity to unknown bases (through 2019-01).** Let `U` be unknown-base trips with a pickup
+in that same borough and month. Explain in the page limitations that, assuming the assigned
+classes are correct, the published share is a lower bound **among trips with known boroughs**.
+If all `U` trips were app trips, the upper bound would be `100 × (A + U) / (D + U)`. Neither
+bound accounts for missing pickup locations, which can bias borough shares in either direction.
+
+Report the gap in percentage points. Test each claim against the range before publication.
+For example, claim a rise only if the later lower bound exceeds the earlier upper bound.
+If the ranges overlap, show the uncertainty and withhold a definitive direction of change.
+In M4.1a, compare the borough-months retained with and without a minimum of 1,000 trips in
+`D`, especially for Staten Island, before deciding whether to include a volume floor in the gate.
+
+**Story 3.** Within each service and geography, divide monthly trips by calendar days in the month,
+including leap days. Divide this daily rate by the daily rate for the same calendar month in 2019
+and multiply by 100. An index of 100 means equal daily volume. Require usable data in both periods
+and a positive baseline. A measured zero in the comparison month gives an index of zero. Apply
+the pickup coverage gate to both periods for borough comparisons.
+
+Until M4.2 verifies January 2019 ride-hail, omit all January ride-hail recovery points. Describe
+unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
+
+**M4.1a Classification research (completed 2026-12-15).** Run the
+[notebook](../notebooks/fhv_base_classification.ipynb) with the project kernel to regenerate
+[review tables](../notebooks/fhv_review/) and check the [seed](../etl/dbt/seeds/fhv_bases.csv).
+No Gold models changed.
+
+- Historical Silver and the classified counts each reconcile exactly to Gold by file month and
+  pickup zone, including null zones. Across 49 months, 541,584,005 of 671,838,210 valid trips
+  matched an app. The remaining 130,254,205 are unknown, including 169 trips with invalid or
+  missing dispatch identifiers. No bases were positively identified as `other`.
+- Of 34 dispatchers with a [high-volume licence](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_hvfhs.pdf)
+  in February–March 2019, 33 appeared in the historical window. B02844 did not. The seed has
+  33 app bases and 922 unknowns. No dispatcher had multiple licences in those two months.
+  Earlier FHV records cannot establish uninterrupted ownership.
+- The [FHV dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_fhv.pdf)
+  identifies affiliation as a vehicle attribute. Of 89,996,921 historical B02510 dispatches,
+  75,179,074 involved a vehicle base linked to a different licence. Using affiliation to infer the
+  dispatching company would mislabel these trips. The [TLC guide](https://www.nyc.gov/assets/tlc/downloads/pdf/trip_record_user_guide.pdf)
+  links B02907, B02908, B02404 and B02598 to apps. Their 5,867,720 trips remain unknown under
+  the direct-match rule.
+- The daily handover comparison is 683,592 classified app trips in January 2019 versus 716,754
+  FHVHV trips in February. Historical unknown shares ranged from 8.50% to 43.78% by month.
+  January 2015 Bronx ride-hail share ranges from 16.03% to 66.30% among known pickups.
+  A citywide pickup gate alone cannot support a claim of a borough majority.
+
+| Pickup gate | Months passing, Jan 2015–Sep 2026 | Borough-months passing | Also requiring D ≥ 1,000 |
+|---|---:|---:|---:|
+| 90% | 141 | 705 | 705 |
+| 95% | 111 | 555 | 555 |
+| 98% | 108 | 540 | 540 |
+
+All three first pass in January 2015. At 95%, app coverage excludes July 2016 through December
+2018. See [monthly failures](../notebooks/fhv_review/gates.csv) and
+[borough bounds](../notebooks/fhv_review/boroughs.csv). The smallest denominator was 1,056
+in Staten Island. The 1,000-trip floor would change no results. Select the pickup threshold and
+confirm the publication rule for uncertain shares before releasing comparisons.
 
 **M4.1b Gold.**
 - `fct_fhv_trips_monthly_base`: month × pickup zone (nulls kept) × dispatching base, full fhv history.
-  Not tagged `monthly`, so it builds unpartitioned in `gold_dbt_assets`; a historical-only model in the
+  Use the M4.0 population. Count only `is_valid_trip and not is_out_of_period` and group by
+  `ds_partition_date` as the file month, pickup zone and dispatching base.
+  Leave it untagged by `monthly` so it builds unpartitioned in `gold_dbt_assets`. A historical-only model in the
   monthly job would hit empty windows and the dbt-duckdb placeholder row (decision 2026-12-04). Rebuilt
   when fhv Silver changes.
 - The seed joins downstream (view `int_fhv_trips__classified`), so a seed edit never rescans Silver.
+  Left join on `upper(trim(dispatching_base_num))` and retain unmatched trips as `unknown`.
+  Apply the historical mapping only through January 2019.
+
+**M4.1c Publication rules.** Rerun the M4.1a gate, unknown-share and borough-bound measurements on
+`int_fhv_trips__classified` joined with `fct_trips_daily_zone`, as a reproducible query or script
+instead of the notebook's Silver scans. The results must match the M4.1a tables. Then select the pickup
+threshold and the monthly unknown-base rule, and record both in M4.0 with the reasons.
 
 **M4.2 Reconcile, then switch the home page.**
 - `site_data.py`: ride-hail before 2019-02 = `app` only. `other` and `unknown` stay as their own series,
@@ -700,9 +786,10 @@ then without ride-hail for 2019-01 until M4.2 is done.
 
 | Step | Status |
 |---|---|
-| M4.0 Methodology | To do |
-| M4.1a Classification research | To do |
+| M4.0 Methodology | Documented 2026-12-15. Coverage gate and monthly unknown-base rule pending M4.1c. |
+| M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
 | M4.1b Gold mart and seed join | To do |
+| M4.1c Publication rules | To do |
 | M4.2 Home page switch | To do |
 | M4.3 Story 2 | To do |
 | M4.4 Story 3 | To do |

@@ -1,6 +1,27 @@
 version: 2
 
 seeds:
+  - name: fhv_bases
+    description: >
+      Historical dispatch bases observed from January 2015 through January 2019.
+      A single February–March 2019 FHVHV dispatch licence identifies an app unless
+      contradicted by dispatch evidence. Vehicle affiliation alone cannot identify the dispatcher.
+      Join on upper(trim(dispatching_base_num)) and retain unmatched trips as unknown.
+      Evidence and reproduction steps are in notebooks/fhv_base_classification.ipynb.
+    columns:
+      - name: dispatching_base_num
+        data_tests: [unique, not_null]
+      - name: class
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["app", "other", "unknown"]
+      - name: evidence
+        data_tests: [not_null]
+      - name: conflict
+        data_tests: [not_null]
+
   - name: congestion_relief_zone
     description: >
       Taxi zones in the Congestion Relief Zone (MTA congestion pricing, tolled from 2025-01-05: Manhattan at
