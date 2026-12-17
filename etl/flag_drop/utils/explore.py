@@ -6,7 +6,7 @@
 
 One view per table, found on MinIO when `connect()` runs (call it again to pick up new tables):
   silver.<dataset>  delta_scan of <SILVER_ROOT_URI>/silver/<dataset>; filter on ds_partition_date to prune files
-  gold.<model>      the monthly-partitioned Parquet of each dbt mart (hive columns typed as DATE)
+  gold.<model>      single-file and monthly-partitioned Parquet marts (hive columns typed as DATE)
   ref.taxi_zones    TLC's zone lookup (the dbt seed), for joining pickup/dropoff_location_id to names
 
 Reads the repo .env when the variables aren't already set (a notebook kernel doesn't get them from make).
@@ -21,7 +21,8 @@ from pathlib import Path
 import duckdb
 from dotenv import find_dotenv, load_dotenv
 
-TAXI_ZONES_CSV = Path(__file__).resolve().parents[2] / "dbt" / "seeds" / "taxi_zone_lookup.csv"
+DBT_DIR = Path(__file__).resolve().parents[2] / "dbt"
+TAXI_ZONES_CSV = DBT_DIR / "seeds" / "taxi_zone_lookup.csv"
 
 
 def _sql_str(value: str) -> str:
@@ -29,6 +30,8 @@ def _sql_str(value: str) -> str:
 
 
 def _create_secret(con: duckdb.DuckDBPyConnection) -> None:
+    con.install_extension("httpfs")
+    con.load_extension("httpfs")
     endpoint = os.environ["MINIO_ENDPOINT"]
     con.execute(f"""
         create temporary secret minio (
@@ -51,10 +54,9 @@ def _tables_under(con: duckdb.DuckDBPyConnection, root: str, pattern: str) -> li
 def connect(verbose: bool = True) -> duckdb.DuckDBPyConnection:
     load_dotenv(find_dotenv(usecwd=True))
     con = duckdb.connect()
-    for ext in ("httpfs", "delta"):
-        con.install_extension(ext)
-        con.load_extension(ext)
     _create_secret(con)
+    con.install_extension("delta")
+    con.load_extension("delta")
 
     silver_root = os.environ["SILVER_ROOT_URI"].rstrip("/") + "/silver"
     gold_root = os.environ["GOLD_ROOT_URI"].rstrip("/")
@@ -67,6 +69,19 @@ def connect(verbose: bool = True) -> duckdb.DuckDBPyConnection:
     for name in _tables_under(con, silver_root, "*/_delta_log/*.json"):
         con.execute(f"create view silver.{name} as select * from delta_scan({_sql_str(f'{silver_root}/{name}')})")
         views.append(f"silver.{name}")
+    views.extend(_gold_views(con, gold_root))
+    if verbose:
+        print("Views:", ", ".join(views))
+    return con
+
+
+def _gold_views(con: duckdb.DuckDBPyConnection, gold_root: str) -> list[str]:
+    views = []
+    for filename in _tables_under(con, gold_root, "*.parquet"):
+        name = filename.removesuffix(".parquet")
+        file = _sql_str(f"{gold_root}/{filename}")
+        con.execute(f"create view gold.{name} as select * from read_parquet({file})")
+        views.append(f"gold.{name}")
     for name in _tables_under(con, gold_root, "*/*/*.parquet"):
         files = _sql_str(f"{gold_root}/{name}/*/*.parquet")
         con.execute(
@@ -74,6 +89,4 @@ def connect(verbose: bool = True) -> duckdb.DuckDBPyConnection:
             f"hive_types_autocast = true)"
         )
         views.append(f"gold.{name}")
-    if verbose:
-        print("Views:", ", ".join(views))
-    return con
+    return views

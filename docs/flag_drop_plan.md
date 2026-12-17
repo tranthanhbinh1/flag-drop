@@ -736,20 +736,49 @@ All three first pass in January 2015. At 95%, app coverage excludes July 2016 th
 in Staten Island. The 1,000-trip floor would change no results. Select the pickup threshold and
 confirm the publication rule for uncertain shares before releasing comparisons.
 
-**M4.1b Gold.**
+**M4.1b Gold (built and verified 2026-12-16).**
 - `fct_fhv_trips_monthly_base`: month × pickup zone (nulls kept) × dispatching base, full fhv history.
   Use the M4.0 population. Count only `is_valid_trip and not is_out_of_period` and group by
   `ds_partition_date` as the file month, pickup zone and dispatching base.
-  Leave it untagged by `monthly` so it builds unpartitioned in `gold_dbt_assets`. A historical-only model in the
-  monthly job would hit empty windows and the dbt-duckdb placeholder row (decision 2026-12-04). Rebuilt
-  when fhv Silver changes.
-- The seed joins downstream (view `int_fhv_trips__classified`), so a seed edit never rescans Silver.
+  Both history marts use the `fhv_history` tag and run unpartitioned in `fhv_history_dbt_assets`.
+- The seed joins downstream in `fct_fhv_trips_monthly_classified.parquet`, so a seed edit never rescans Silver.
   Left join on `upper(trim(dispatching_base_num))` and retain unmatched trips as `unknown`.
-  Apply the historical mapping only through January 2019.
+  Apply the historical mapping only through January 2019. From February 2019 onwards, label
+  remaining FHV trips `other` and take app trips from FHVHV.
 
-**M4.1c Publication rules.** Rerun the M4.1a gate, unknown-share and borough-bound measurements on
-`int_fhv_trips__classified` joined with `fct_trips_daily_zone`, as a reproducible query or script
-instead of the notebook's Silver scans. The results must match the M4.1a tables. Then select the pickup
+The live build wrote one `fct_fhv_trips_monthly_base.parquet` file with 1,274,399 rows covering
+140 file months (2015-01 through 2026-08). All 811,955,773 valid trips reconciled to the daily
+fact by month and zone, including 226,843,179 with null pickup zones. Historical app and unknown
+counts matched M4.1a. The post-handover FHV total was 140,117,563.
+
+- Rebuild the Compose code location to load the job and sensor. By default `fhv_history_sensor`
+  checks Dagster materializations every minute. It batches FHV Silver changes and waits until
+  the daily fact has a newer materialization for every affected month. The first tick considers
+  all recorded FHV months. It does not launch monthly runs or detect writes outside Dagster.
+- With the daily fact available, launch `refresh_fhv_history` for a manual retry, or run
+  `make dbt ARGS="build -s fhv_bases stg_silver__fhv tag:fhv_history"` for a direct rebuild.
+  The sensor advances its cursor when requesting a run. Retry failed runs in Dagster.
+  Reconciliation belongs to `gold/fct_fhv_trips_monthly_classified`. The monthly Dagster selection
+  explicitly excludes this test. For standalone monthly dbt builds use
+  `--select tag:monthly --exclude assert_fct_fhv_trips_monthly_classified_reconciles`.
+- For a seed-only refresh, `make dbt ARGS="build -s fhv_bases+"` rewrites only the classified
+  file and runs reconciliation. Seed keys must match `B[0-9]{5}`.
+- Publication uses `flag_drop.utils.explore.connect()` to read `gold.fct_fhv_trips_monthly_classified`
+  and `gold.fct_trips_daily_zone` directly from MinIO. The scratch catalog is shared via the
+  Compose bind mount and only needed for dbt builds. A January 2012 backfill passed in an
+  isolated catalog without history models.
+- DuckDB allows one writer per catalog file. Because the host and Compose share it, a host
+  `make dbt` fails with a lock error while a Dagster dbt run holds it, and vice versa. Stop
+  `fhv_history_sensor` before host dbt builds and start it again afterwards.
+- The sensor compares when materializations were recorded, not which Silver version each run
+  read. If FHV Silver is rewritten while a monthly Gold run is in progress, that run can count
+  as caught up. History is then rebuilt from newer Silver and reconciliation fails. Rerun the
+  monthly partition and then `refresh_fhv_history`.
+
+**M4.1c Publication rules.** Reproduce the M4.1a measurements from Gold. Aggregate historical
+classified FHV and daily yellow, green and post-split FHVHV separately to month, zone and series.
+Combine with `UNION ALL` to avoid multiplying daily and base rows. Compare gates, unknown shares
+and borough bounds through September 2026 against the M4.1a tables. Then select the pickup
 threshold and the monthly unknown-base rule, and record both in M4.0 with the reasons.
 
 **M4.2 Reconcile, then switch the home page.**
@@ -788,7 +817,7 @@ then without ride-hail for 2019-01 until M4.2 is done.
 |---|---|
 | M4.0 Methodology | Documented 2026-12-15. Coverage gate and monthly unknown-base rule pending M4.1c. |
 | M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
-| M4.1b Gold mart and seed join | To do |
+| M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication rules | To do |
 | M4.2 Home page switch | To do |
 | M4.3 Story 2 | To do |

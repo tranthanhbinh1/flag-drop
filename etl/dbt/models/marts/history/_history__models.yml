@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: fct_fhv_trips_monthly_base
+    description: >
+      Valid in-period FHV pickups by file month, pickup zone and normalized dispatching base.
+      Retains unknown locations and identifiers. One unpartitioned Parquet file for all months.
+    columns:
+      - name: pickup_month
+        data_tests: [not_null]
+      - name: trips
+        data_tests: [not_null]
+
+  - name: fct_fhv_trips_monthly_classified
+    description: >
+      Full FHV history with the dispatch-base classification applied through January 2019.
+      Unmatched historical trips remain unknown. From February 2019 FHV counts as other
+      and ride-hail volumes come from FHVHV.
+    columns:
+      - name: class
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["app", "other", "unknown"]
+      - name: company
+        description: App company for classified historical trips only.
