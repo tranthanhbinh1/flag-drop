@@ -20,11 +20,15 @@ models:
     intermediate:
       +materialized: view # still trip-level: never materialized, only aggregated by marts
     marts:
-      # Parquet on MinIO (external_root in profiles.yml), one file per month, plus a DuckDB view over
-      # all months so later models can ref() them. Dagster runs these per month (tag `monthly`); see
-      # macros/partition_window.sql.
+      # New partitioned folders must opt into the monthly tag. Otherwise Dagster
+      # builds them without a partition window. History writes one file per mart.
       +materialized: external
-      +tags: ["monthly"]
+      history:
+        +tags: ["fhv_history"]
+      core:
+        +tags: ["monthly"]
+      quality:
+        +tags: ["monthly"]
 
 seeds:
   flag_drop:

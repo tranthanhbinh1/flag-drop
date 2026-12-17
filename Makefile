@@ -5,7 +5,7 @@ export DAGSTER_HOME ?= $(HOME)/.dagster/flag-drop
 COMPOSE := docker compose -f deploy/docker-compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: help dev defs dagster-home pools dbt site-extracts site-zones site test test-site lint check up down logs
+.PHONY: help dev defs dagster-home pools dbt site-extracts site-zones site ride-hail-check test test-site lint check up down logs
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ dbt: ## Run dbt in etl/dbt with the repo .env, e.g. make dbt ARGS="build -s stag
 
 site-extracts: ## Export the site's published data extracts from Gold to site/extracts/ (commit the result)
 	uv run --frozen --env-file .env python -m flag_drop.site_data
+
+ride-hail-check: ## Compare the M4.1c ride-hail measurements from Gold with the M4.1a notebook tables
+	uv run --frozen --env-file .env python -m flag_drop.ride_hail
 
 site-zones: ## Rebuild the taxi zone outlines (site/extracts/taxi_zones.geojson) from TLC's shapefile; rarely needed
 	uv run --frozen python -m flag_drop.site_zones

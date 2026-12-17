@@ -7,7 +7,7 @@ from dagster_deltalake import S3Config
 from dagster_deltalake.config import ClientConfig
 from dagster_deltalake_polars import DeltaLakePolarsIOManager
 
-from flag_drop.assets.gold import dbt_project, gold_assets
+from flag_drop.assets.gold import dbt_project, fhv_history_sensor, gold_assets, refresh_fhv_history
 from flag_drop.assets.ingest import raw_assets
 from flag_drop.assets.silver import (
     IO_MANAGER_KEY,
@@ -41,7 +41,8 @@ silver_tables = SilverTables(
 defs = dg.Definitions(
     assets=[*raw_assets, *silver_assets, *gold_assets],
     asset_checks=silver_freshness_checks,
-    jobs=[silver_vacuum, silver_freshness],
+    jobs=[silver_vacuum, silver_freshness, refresh_fhv_history],
+    sensors=[fhv_history_sensor],
     schedules=[silver_vacuum_schedule, silver_freshness_schedule],
     resources={
         "raw_files": RawFiles(data_dir=DATA_DIR),

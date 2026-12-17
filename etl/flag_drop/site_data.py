@@ -3,43 +3,64 @@ from pathlib import Path
 
 import duckdb
 
+from flag_drop.ride_hail import SERIES, SPLIT_MONTH
 from flag_drop.utils.explore import connect
 
 SITE_EXTRACTS_DIR = Path(__file__).resolve().parents[2] / "site" / "extracts"
 
 
-# The app companies report in fhv until this month, then move to fhvhv (fhv 23.2M trips in 2019-01 -> 1.7M in
-# 2019-02). Later fhv trips are black cars and car services only (plan decision 2026-12-07).
-FHV_RIDE_HAIL_LAST_MONTH = "2019-01"
+MONTHLY_TRIPS = f"""
+    with series as ({SERIES})
+    select
+        strftime(month, '%Y-%m') as month,
+        case series
+            when 'app' then 'ride_hail'
+            when 'unknown' then 'unknown_base'
+            when 'other' then 'car_service'
+            else series
+        end as series,
+        sum(trips)::bigint as trips
+    from series
+    group by all
+"""
 
 
 def monthly_trips(con: duckdb.DuckDBPyConnection) -> dict:
-    """Valid trips per pickup month and chart series, from the Gold fact (out-of-period trips already excluded).
+    """Valid trips per pickup month and chart series, reconciled to the Gold fact month by month.
 
-    Series: `yellow`, `green`, `ride_hail` (fhv through FHV_RIDE_HAIL_LAST_MONTH, then fhvhv) and `car_service`
-    (fhv after that: counted in totals, not charted as ride-hail).
+    Series: `yellow`, `green`, `ride_hail` (classified app trips before SPLIT_MONTH, then fhvhv), `unknown_base`
+    (fhv trips from unidentified dispatch bases, before SPLIT_MONTH only) and `car_service` (fhv from SPLIT_MONTH:
+    counted in totals, not charted). Plan M4.0 and M4.2.
     """
-    rows = con.execute(
-        """
-        select
-            strftime(pickup_month, '%Y-%m') as month,
-            case
-                when service = 'fhvhv' then 'ride_hail'
-                when service = 'fhv' and month <= $last then 'ride_hail'
-                when service = 'fhv' then 'car_service'
-                else service
-            end as series,
-            sum(trips)::bigint as trips
-        from gold.fct_trips_daily_zone
-        group by all
-        order by month, series
-        """,
-        {"last": FHV_RIDE_HAIL_LAST_MONTH},
-    ).fetchall()
+    params = {"split": SPLIT_MONTH}
+    rows = con.execute(f"{MONTHLY_TRIPS} order by month, series", params).fetchall()
     if not rows:
         raise ValueError("gold.fct_trips_daily_zone is empty: build Gold before exporting site data")
+    unreconciled = con.execute(
+        f"""
+        with
+            extract as (select month, sum(trips) as trips from ({MONTHLY_TRIPS}) group by month),
+            daily as (
+                select strftime(pickup_month, '%Y-%m') as month, sum(trips) as trips
+                from gold.fct_trips_daily_zone
+                group by month
+            )
+        select month
+        from extract
+        full join daily using (month)
+        where coalesce(extract.trips, 0) <> coalesce(daily.trips, 0)
+        order by month
+        """,
+        params,
+    ).fetchall()
+    if unreconciled:
+        months = ", ".join(m for (m,) in unreconciled)
+        raise ValueError(
+            f"monthly_trips differs from gold.fct_trips_daily_zone in {months}: "
+            "refresh the FHV history marts (refresh_fhv_history) and rerun"
+        )
     return {
-        "source": "NYC TLC trip records via Flag Drop Gold (fct_trips_daily_zone)",
+        "source": "NYC TLC trip records via Flag Drop Gold (fct_trips_daily_zone, fct_fhv_trips_monthly_classified)",
         "first_month": rows[0][0],
         "last_month": rows[-1][0],
         "rows": [{"month": m, "series": s, "trips": t} for m, s, t in rows],

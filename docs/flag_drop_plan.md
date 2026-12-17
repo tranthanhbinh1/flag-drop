@@ -18,7 +18,8 @@ Portfolio positioning — this project should demonstrate what the day job (Spar
 - Choosing the right engine per layer: dataframe code for messy per-file conformance, SQL for modeling.
 - Asset-based orchestration with partitions, backfills, and data quality checks (Dagster).
 - Cost-aware architecture: single-node compute, static hosting, near-zero running cost.
-- Product thinking: a site people actually read, with a point of view, not a generic dashboard.
+- Product thinking: a site people actually read, with a point of view. The M5 explorer is curated, with
+  guardrails on what the data can support, not a generic dashboard.
 
 ### Non-goals
 
@@ -146,15 +147,21 @@ Each story is a page. v1 ships the first three.
    charges a toll; `cbd_congestion_fee` appears in 2025 data. Compare 2025 vs 2024 by zone, hour,
    and service (yellow vs high-volume ride-hail): trip volumes into/out of the zone, fares, trip times,
    recorded fees and changes in ride-hail driver pay.
-2. **The rise of ride-hail.** Yellow decline 2011→2019, FHVHV takeover, market share by borough.
+2. **The rise of ride-hail.** Yellow 2011→2025 citywide and by borough, ride-hail's citywide rise from
+   2015 (a range until 2019-01, see M4.0), and market share by borough from 2019-02.
    Where did yellow cabs stop going?
-3. **COVID and recovery.** March 2020 collapse, recovery curves by service and borough, what never came back.
+3. **COVID and recovery.** March 2020 collapse, recovery curves by service and borough against 2019,
+   what never came back.
 4. *(v2)* **2009 vs today on a map.** Uses the coordinate-era data joined to zones.
 5. *(v2)* **Tipping and payments.** Cash→card shift, tip ratio by zone/time, effect of in-cab screens.
 6. *(v2)* **Airports.** JFK/LGA/EWR flows, airport fees, ride-hail vs taxi share.
 
 Plus a permanent **"How this is built"** page: architecture diagram, lineage, data quality results,
 dbt docs link, and costs. For a hiring manager this page matters as much as the stories.
+
+After v1, a **data explorer** (M5) lets visitors slice the published Gold aggregates themselves. Each
+slice carries the same coverage rules as the stories, so unsupported combinations are shown as ranges
+or disabled, not as numbers.
 
 ## 4. Architecture
 
@@ -486,9 +493,10 @@ CREATE DATABASE dagster OWNER dagster;
 | M0 | Scaffold | Repo with uv/ruff/pytest; empty Dagster code location loads; dbt project compiles; Polars → Delta → `delta_scan` smoke test passes; CI green | Done 2026-11-27 |
 | M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
 | M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | Done 2026-12-07, see below |
-| M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | In progress: frontend decided (ADR 0001), see below |
-| M4 | v1 launch | Stories 2 and 3 + "How this is built" page + public dbt docs; README with screenshots |
-| M5 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story |
+| M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | Done 2026-12-13 (ADR 0001; story live at `/congestion/`) |
+| M4 | v1 launch | Stories 2 (trimmed 2026-12-17) and 3 + "How this is built" page + public dbt docs; README with screenshots | Planned 2026-12-15, revised 2026-12-17, see below |
+| M5 | Data explorer | Static self-service explorer over published Gold extracts; per-cell coverage flags; unsupported slices disabled or shown as ranges; frontend ADR 0002; no backend | Outlined 2026-12-17, see below |
+| M6 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story | |
 
 Keep M1 deliberately small: one dataset pair, two years, end to end to a deployed placeholder
 page beats complete models with no site.
@@ -547,7 +555,7 @@ with 2024.
 | 3. Story mart | `fct_trips_hourly_area` (marts/core): month × pickup hour × weekday/weekend × pickup area × dropoff area (`crz_area`: inside / boundary / outside / unknown) × service, with trips, miles, minutes, fares, fees, CBD-charged trips and fhvhv `driver_pay` (added to `int_trips__unioned`). Built for every month, not only from 2024: the areas are fixed geography, and a date filter would make pre-2024 months empty (the dbt-duckdb placeholder bug). ~2,250 rows / ~100 KB per month; reconciles with `fct_trips_daily_zone` (trips, fare trips, CBD-charged trips per service and month). Check on 2025-01/02: average fee per charged trip $1.50 fhvhv, $0.75 yellow, the published tolls | Done 2026-12-07 (213 months, 336k rows; totals match `fct_trips_daily_zone` for all 598 service-months) |
 | 4. Site data | `make site-extracts` writes three story extracts to `site/extracts/`: `congestion_monthly` (2023-01 on, month × service × flow, sums only), `congestion_hourly` (2024 vs 2025 × weekday/weekend × hour × flow, yellow + fhvhv) and `congestion_zones` (pickups per zone and service, 2024 and 2025). Flow: within / into / out_of the zone / elsewhere; boundary zones count as outside. `make site-zones` writes `taxi_zones.geojson` (263 zones with `crz_area`, simplified 100 ft, 214 KB, 53 KB gzipped) with DuckDB spatial: GeoJSON, not TopoJSON, so no Node tool and no client library. All extracts ~600 KB raw. Found while checking: yellow and green trip distances are unusable on a few trips (below) | Done 2026-12-12 (regenerated after the distance fix) |
 | 5. Page | `site/congestion/` linked from home, with trip trends, hourly profiles, minutes per mile, recorded fees, fares, ride-hail driver pay and a pickup map. See 5a–5c below. | Done 2026-12-13 (locally; review items resolved) |
-| 6. Deploy | Merge to `main`; Workers Builds deploys it | To do |
+| 6. Deploy | Merge to `main`; Workers Builds deploys it | Done 2026-12-13: `main` at `9d71571`, https://flag-drop.tranngocthanhbinh01.workers.dev/congestion/. Verified on production: home link, direct load of `/congestion/`, all four `extracts/*` files and `taxi_zones.geojson` return 200, every section renders in headless Chrome, latest section 03 wording live |
 
 #### M3 story implementation and release (2026-12-13)
 
@@ -597,7 +605,7 @@ selection by simulated touch and keyboard, and a visible error on a missing hour
 **6. Release and close M3.** Check the Workers branch preview against the table above. After merge
 to `main`, verify the production home link, direct load of `/congestion/`, charts, map and extract
 requests. Record the production URL, commit and verification date here before marking M3 done.
-Then start M4 with the 2015–2016 pickup-zone coverage check for story 2 (§14).
+Then start M4 with the 2015–2016 pickup-zone coverage check for story 2 (§14; done, see M4 plan).
 
 **Implausible trip distances (found 2026-12-07; fixed 2026-12-12).** ~1,000 yellow trips a month
 (0.03%) imply more than 80 mph and carried 40–50% of yellow's miles (a 9-minute Midtown trip recorded as 276,423
@@ -607,6 +615,362 @@ miles); in green 0.3% of trips carried over 80% of the miles; fhvhv ≤ 26 a mon
 Gold rebuilt (trip totals unchanged, facts still reconcile). Yellow inside the zone now reads 7.1–9.0 min/mile
 and follows fhvhv's seasonal pattern. Lesson: after adding a Silver column, rebuild the dbt views on the way up
 too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` also selects raw and Silver.
+
+### M4 plan (approved 2026-12-15, story 2 trimmed 2026-12-17)
+
+**Pickup-zone coverage check (done 2026-12-15).** Share of valid fhv trips whose pickup zone is null or
+264/265, from `gold.fct_trips_daily_zone` and `silver.fhv`:
+
+| Year | fhv, all bases | fhv, 9 known Uber/Lyft bases | fhv, other bases | yellow |
+|---|---:|---:|---:|---:|
+| 2015 | 29.4% | 0.1% | 76.9% | 1.6% |
+| 2016 | 30.9% | 0.1% | 54.6% | 1.5% |
+| 2017 | 22.2% | 0.0% | 33.9% | 1.6% |
+| 2018 | 14.5% | 0.0% | 23.1% | 1.6% |
+
+The gaps come from whole bases: many report no location at all (100% unknown), and they form a long tail
+(none holds more than 9% of the gaps). The 9 app bases checked (B02510, B02512, B02598, B02617, B02682,
+B02764, B02765, B02835, B02836) have zones from 2015 on. That list is incomplete: "other bases" still
+held 14.0M trips in 2019-01, but all of fhv fell to 1.7M in 2019-02, so most of them are app trips under
+bases not listed (affiliated Uber bases, Via, Juno, Gett). Consequence: the 2026-12-07 rule (all fhv
+through 2019-01 counts as ride-hail) overstates the ride-hail line before 2019-02, and 2015–2016 borough
+splits miss about a third of trips, and not at random.
+
+Plan v3, approved 2026-12-15 after two reviews. Steps run in order unless noted; M4.0 is written down before
+any code.
+
+**M4.0 Methodology (documented 2026-12-15).**
+
+Use the population in `fct_trips_daily_zone.trips` throughout. Count valid trips in the file month
+(`ds_partition_date`), excluding out-of-period records. Keep trips with missing pickup zones in service
+totals. A missing month is unavailable, never a measured zero.
+
+**Historical classification.** From 2015-01 through 2019-01, count only `app` trips from `fhv`
+as ride-hail. From 2019-02 use `fhvhv` alone. Before 2015, leave ride-hail unavailable.
+
+- Classes: `app` (with company), `other`, `unknown`. Every fhv trip lands in exactly one.
+  Keep missing or unmatched dispatching bases in `unknown`. A trip must never match multiple seed rows.
+- Rule approved 2026-12-15. Accept a unique February–March 2019 dispatch licence match as
+  `app` for the historical window unless contradicted by dispatch evidence. Keep unmatched
+  and conflicting bases `unknown`. Vehicle affiliations and guide-only matches provide context
+  but cannot assign a class under this rule.
+- Temporal assumption: a base keeps one class for 2015-01..2019-01. The seed gets effective dates only if
+  the evidence shows a base switching company.
+- Volume continuity across 2019-01/02 is per day and only a diagnostic, never the acceptance test.
+
+**Coverage and publication.** Compute both diagnostics before filtering to a borough.
+
+| Monthly measure | Numerator | Denominator |
+|---|---|---|
+| Unknown base share | Valid fhv trips classified as `unknown` | All valid fhv trips that month |
+| Known pickup share by service | Service trips with a pickup zone in the lookup from 1 through 263 | All valid trips for that service that month, including unknown pickups |
+
+For historical ride-hail, measure pickup coverage among classified app trips. Null, unmapped, 264
+and 265 pickups lack a usable zone. Zone 1 (Newark Airport) has a known location outside the five
+NYC boroughs. Report it separately from missing locations and exclude it from borough shares.
+
+- Citywide counts and shares never depend on pickup coverage. They include trips with missing pickups.
+- Borough comparisons use a 95% gate (set 2026-12-17). Each participating service needs a known pickup
+  share of at least 95% over the published period, compared unrounded. Otherwise suppress that period's
+  borough comparison and show the gap in the series. A missing or zero denominator fails.
+- The gate follows the grain of the published figure (decided 2026-12-17). Monthly analyses (story 2.4,
+  story 3) gate each month. Annual analyses (story 2.2) gate the year's pooled coverage, and also require
+  all 12 months present. A year with one bad week passes; a year with low coverage overall still fails.
+  Name any month below 95% inside a published year in the page limitations.
+- Why 95%: M4.1a found every month from 2019-02 passes at 90%, 95% and 98% for yellow, green and
+  FHVHV, so from then on the gate guards against regressions, not a filter. The threshold matters only
+  for 2019-01, story 3's January baseline: it passes at 95% (app 95.5%, yellow 97.9%) and fails at 98%.
+  Yellow alone reached at least 97.9% in every month from 2015.
+- Yellow 2011–2014 (measured 2026-12-17 from `fct_trips_daily_zone`): all 48 months present, monthly
+  coverage 96.9%–99.0% except May 2013 at 94.83%. On 21–26 May 2013, pickups in zones 264 and 265 rose
+  from about 3% to 22% of daily trips, then returned to normal on 27 May. That is about 550k trips without
+  a usable zone, 0.3% of 2013's 171M. 2013's annual coverage is 98.1%, so it passes the annual gate.
+  The loss was spread across boroughs. Compared with the average of the weeks two weeks before and after,
+  zoned trips fell 16–23% in every borough with volume (Manhattan −23%, Queens −21%, Bronx −19%, Brooklyn
+  −16%; Memorial Day weekend explains part of this). So small boroughs are not distorted: the Bronx's 2013
+  total (96,516) is understated by about 280 trips.
+- Explain on the page that missing pickups cannot be assigned to boroughs and may be concentrated
+  in particular boroughs even when citywide coverage is high.
+
+**Analysis windows (2026-12-17).**
+
+| Analysis | Window | Metric | Why |
+|---|---|---|---|
+| Story 2.1: citywide yellow | 2011–2025, annual | Trip counts | 2025 is the last complete year; 2026 is unavailable under the twelve-month rule |
+| Story 2.2: yellow by borough | 2011–2025, annual | Trip counts, annual gate | Same; all 15 years pass (2013 at 98.1%) |
+| Story 2.3: citywide ride-hail vs yellow | 2015 → latest month | Range until 2019-01, then one value | Ride-hail is unavailable before 2015 |
+| Story 2.4: ride-hail share by borough | 2019-02 → latest month | Share of yellow + green + ride-hail | Borough ranges before 2019-02 are too wide |
+| Story 3: COVID and recovery | 2020 → latest month | Recovery index against the same month in 2019 | Monthly, so not limited to complete years |
+
+Yellow appears in both stories with different jobs. Story 2 shows the long arc in counts. Story 3
+explains the COVID break and the recovery with the index, for all services. Only story 3 publishes
+recovery figures, so the same number never appears in two forms.
+
+**Story 2 (trimmed 2026-12-17).** Four analyses:
+
+1. Annual citywide yellow trips, 2011–2025, independent of pickup coverage. Require a reported count
+   for every file month from January through December. If any month is missing, mark the year
+   unavailable and omit comparisons that depend on it.
+2. Annual yellow pickups by borough, 2011–2025, for years that pass the annual gate with yellow as
+   the only participating service. All 15 years pass. The limitations note the May 2013 recording gap.
+
+3. Citywide ride-hail against yellow, monthly from 2015. Let `A` be ride-hail trips, `U` unknown-base
+   FHV trips and `D` the sum of yellow, green and ride-hail. Through 2019-01, publish ride-hail as the
+   range `A` to `A + U`, and its share as `100 × A / D` to `100 × (A + U) / (D + U)`. Explain that the
+   range assumes the assigned classes are correct and that `U` may include car services. From 2019-02,
+   FHVHV gives a single value. Claim a rise only if the later lower bound exceeds the earlier upper
+   bound. If the ranges overlap, show the uncertainty and withhold a direction of change.
+4. Ride-hail share by pickup borough from 2019-02 only: `100 × A / D` for months that pass the gate,
+   published only when `D > 0`. The page says why borough shares start there: before 2019-02, unknown
+   bases (8.5–43.8% of FHV trips a month) and app pickup coverage of 92–95% from mid-2016 leave the
+   ranges too wide (Bronx, January 2015: 16% to 66%).
+
+For analyses 1 and 2, mark 2020 as a break in the charts and split the claims. Story 2 explains
+2011→2019, the decline as ride-hail grew. It describes 2019→2025 only in counts and links to story 3
+for the recovery and to story 1 for 2025 in the congestion zone. It never compares 2011 directly
+with 2025, which would mix the ride-hail decline with the COVID collapse.
+
+Dropped 2026-12-17: borough ride-hail shares before 2019-02, their unknown-base bounds and the
+1,000-trip floor (decision log).
+
+**Story 3.** From 2020 to the latest month, for yellow, green and ride-hail. Within each service and
+geography, divide monthly trips by calendar days in the month,
+including leap days. Divide this daily rate by the daily rate for the same calendar month in 2019
+and multiply by 100. An index of 100 means equal daily volume. Require usable data in both periods
+and a positive baseline. A measured zero in the comparison month gives an index of zero. Apply
+the 95% gate to both periods for borough comparisons.
+
+January 2019 ride-hail was verified in M4.2 (2026-12-17), so January recovery points are published like
+any other month. Describe unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
+
+**M4.1a Classification research (completed 2026-12-15).** Run the
+[notebook](../notebooks/fhv_base_classification.ipynb) with the project kernel to regenerate
+[review tables](../notebooks/fhv_review/) and check the [seed](../etl/dbt/seeds/fhv_bases.csv).
+No Gold models changed.
+
+- Historical Silver and the classified counts each reconcile exactly to Gold by file month and
+  pickup zone, including null zones. Across 49 months, 541,584,005 of 671,838,210 valid trips
+  matched an app. The remaining 130,254,205 are unknown, including 169 trips with invalid or
+  missing dispatch identifiers. No bases were positively identified as `other`.
+- Of 34 dispatchers with a [high-volume licence](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_hvfhs.pdf)
+  in February–March 2019, 33 appeared in the historical window. B02844 did not. The seed has
+  33 app bases and 922 unknowns. No dispatcher had multiple licences in those two months.
+  Earlier FHV records cannot establish uninterrupted ownership.
+- The [FHV dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_fhv.pdf)
+  identifies affiliation as a vehicle attribute. Of 89,996,921 historical B02510 dispatches,
+  75,179,074 involved a vehicle base linked to a different licence. Using affiliation to infer the
+  dispatching company would mislabel these trips. The [TLC guide](https://www.nyc.gov/assets/tlc/downloads/pdf/trip_record_user_guide.pdf)
+  links B02907, B02908, B02404 and B02598 to apps. Their 5,867,720 trips remain unknown under
+  the direct-match rule.
+- The daily handover comparison is 683,592 classified app trips in January 2019 versus 716,754
+  FHVHV trips in February. Historical unknown shares ranged from 8.50% to 43.78% by month.
+  January 2015 Bronx ride-hail share ranges from 16.03% to 66.30% among known pickups.
+  A citywide pickup gate alone cannot support a claim of a borough majority.
+
+| Pickup gate | Months passing, Jan 2015–Sep 2026 | Borough-months passing | Also requiring D ≥ 1,000 |
+|---|---:|---:|---:|
+| 90% | 141 | 705 | 705 |
+| 95% | 111 | 555 | 555 |
+| 98% | 108 | 540 | 540 |
+
+All three first pass in January 2015. At 95%, app coverage excludes July 2016 through December
+2018. See [monthly failures](../notebooks/fhv_review/gates.csv) and
+[borough bounds](../notebooks/fhv_review/boroughs.csv). The smallest denominator was 1,056
+in Staten Island. The 1,000-trip floor would change no results. Select the pickup threshold and
+confirm the publication rule for uncertain shares before releasing comparisons.
+(Resolved 2026-12-17 by trimming story 2; see M4.0.)
+
+**M4.1b Gold (built and verified 2026-12-16).**
+- `fct_fhv_trips_monthly_base`: month × pickup zone (nulls kept) × dispatching base, full fhv history.
+  Use the M4.0 population. Count only `is_valid_trip and not is_out_of_period` and group by
+  `ds_partition_date` as the file month, pickup zone and dispatching base.
+  Both history marts use the `fhv_history` tag and run unpartitioned in `fhv_history_dbt_assets`.
+- The seed joins downstream in `fct_fhv_trips_monthly_classified.parquet`, so a seed edit never rescans Silver.
+  Left join on `upper(trim(dispatching_base_num))` and retain unmatched trips as `unknown`.
+  Apply the historical mapping only through January 2019. From February 2019 onwards, label
+  remaining FHV trips `other` and take app trips from FHVHV.
+
+The live build wrote one `fct_fhv_trips_monthly_base.parquet` file with 1,274,399 rows covering
+140 file months (2015-01 through 2026-08). All 811,955,773 valid trips reconciled to the daily
+fact by month and zone, including 226,843,179 with null pickup zones. Historical app and unknown
+counts matched M4.1a. The post-handover FHV total was 140,117,563.
+
+- Rebuild the Compose code location to load the job and sensor. By default `fhv_history_sensor`
+  checks Dagster materializations every minute. It batches FHV Silver changes and waits until
+  the daily fact has a newer materialization for every affected month. The first tick considers
+  all recorded FHV months. It does not launch monthly runs or detect writes outside Dagster.
+- With the daily fact available, launch `refresh_fhv_history` for a manual retry, or run
+  `make dbt ARGS="build -s fhv_bases stg_silver__fhv tag:fhv_history"` for a direct rebuild.
+  The sensor advances its cursor when requesting a run. Retry failed runs in Dagster.
+  Reconciliation belongs to `gold/fct_fhv_trips_monthly_classified`. The monthly Dagster selection
+  explicitly excludes this test. For standalone monthly dbt builds use
+  `--select tag:monthly --exclude assert_fct_fhv_trips_monthly_classified_reconciles`.
+- For a seed-only refresh, `make dbt ARGS="build -s fhv_bases+"` rewrites only the classified
+  file and runs reconciliation. Seed keys must match `B[0-9]{5}`.
+- Publication uses `flag_drop.utils.explore.connect()` to read `gold.fct_fhv_trips_monthly_classified`
+  and `gold.fct_trips_daily_zone` directly from MinIO. The scratch catalog is shared via the
+  Compose bind mount and only needed for dbt builds. A January 2012 backfill passed in an
+  isolated catalog without history models.
+- DuckDB allows one writer per catalog file. Because the host and Compose share it, a host
+  `make dbt` fails with a lock error while a Dagster dbt run holds it, and vice versa. Stop
+  `fhv_history_sensor` before host dbt builds and start it again afterwards.
+- The sensor compares when materializations were recorded, not which Silver version each run
+  read. If FHV Silver is rewritten while a monthly Gold run is in progress, that run can count
+  as caught up. History is then rebuilt from newer Silver and reconciliation fails. Rerun the
+  monthly partition and then `refresh_fhv_history`.
+
+**M4.1c Publication checks (scope cut 2026-12-17; done 2026-12-17).** Reproduce the measurements story 2 and story 3
+still need, from Gold, in code the extracts reuse.
+- `etl/flag_drop/ride_hail.py` takes a `connect()` connection and returns DuckDB relations that
+  `site_data.py` imports in M4.3 and M4.4. Computing at extract time means it can't go stale: a dbt mart
+  would read daily Gold, but the history sensor only watches FHV Silver.
+- Inputs: classified FHV before 2019-02, and daily yellow, green and FHVHV, each aggregated to
+  month × zone × series, then combined with `UNION ALL`, so daily and base rows never multiply.
+- Outputs: monthly app and unknown trips, unknown share (null from 2019-02, where M4.0 does not define
+  it), known pickup share by service, the 95% gate with failing services, the citywide ride-hail
+  range, yellow by borough, and ride-hail share by borough from 2019-02.
+- Offline pytest on a small DuckDB fixture: a missing service-month and a zero denominator fail the
+  gate; null, 264 and 265 pickups count as unknown; Newark is known but left out of boroughs; the
+  lower bound never exceeds the upper bound; the unknown share is null after the split.
+- `make ride-hail-check` runs against MinIO and compares with `notebooks/fhv_review/`: all 141 rows of
+  `monthly.csv`, the 0.95 rows of `gates.csv`, and `boroughs.csv` from 2019-02 (where `U` = 0). Counts
+  must match exactly and shares within 1e-12.
+- Yellow's 2011–2014 coverage is recorded in M4.0. `gates()` takes the grain as a parameter: monthly
+  for 2.4 and story 3, annual for 2.2. The fixture includes a year with one failing month that passes
+  annually, and a year whose pooled coverage fails.
+
+Results (2026-12-17). `ride_hail.py` and 9 offline tests are in place (full suite 376 passed).
+`make ride-hail-check` against MinIO found 0 mismatched rows in `monthly.csv` (141 months), `gates.csv`
+and `boroughs.csv` from 2019-02. The gate also matched at 0.90 and 0.98, not only at 0.95. The annual
+yellow gate passes every year from 2011 to 2025, 2013 included; 2026 fails with 9 of 12 months, as the
+twelve-month rule requires.
+
+The citywide range is available in all 141 months, and no lower bound exceeds its upper bound:
+
+| Month | Ride-hail share of yellow + green + ride-hail |
+|---|---|
+| 2015-01 | 10.3%–16.1% |
+| 2017-01 | 49.2%–55.9% |
+| 2018-12 | 71.0%–72.9% |
+| 2019-01 | 71.7%–73.5% |
+| 2019-02 | 72.4% (FHVHV) |
+| 2026-09 | 84.5% |
+
+The rise passes the M4.0 claim rule: the 2017 lower bound is above the 2015 upper bound. The handover is
+continuous: 2019-02's FHVHV share falls inside January 2019's range, which independently supports the
+seed classification.
+
+**M4.2 Reconcile, then switch the home page (planned 2026-12-17).** From 2015-01 to 2019-01 the ride-hail
+line drops from all FHV trips to classified app trips (2015-01: 2.72M to 1.63M). Headline numbers don't
+change: the total includes every series, and the app-to-yellow multiple uses 2025, after the split.
+
+1. One source for the split rule. `monthly_trips()` reads `ride_hail.SERIES` instead of its own `case` on
+   `service`. `site_data.py` imports `SPLIT_MONTH` from `ride_hail.py`; `FHV_RIDE_HAIL_LAST_MONTH` goes.
+
+   | Extract series | From SERIES | Home chart |
+   |---|---|---|
+   | `yellow`, `green` | unchanged | lines |
+   | `ride_hail` | `app`: FHV app bases before 2019-02, FHVHV from 2019-02 | line |
+   | `unknown_base` | `unknown`, before 2019-02 only | band above the ride-hail line |
+   | `car_service` | `other`: FHV from 2019-02 | not drawn; counted in the total |
+
+2. Reconcile before writing. `monthly_trips()` raises if any month's extract total differs from
+   `sum(trips)` in `fct_trips_daily_zone`. This catches a stale history mart (the M4.1b sensor note)
+   at export time, before it reaches the site.
+3. Tests in `test_site_data.py`. The fixture gains `fct_fhv_trips_monthly_classified`. Cover the series
+   mapping, totals equal to the daily fact per month and overall, and the reconcile check raising on a
+   stale mart.
+4. Home page. Draw a light ride-hail band from `ride_hail` to `ride_hail + unknown_base`, 2015-01 to
+   2019-01, with one `Plot.areaY` mark under the line; it meets the line at the handover. Tooltip shows
+   the range before 2019-02. Rewrite the note "What does the purple line include before 2019?": app trips
+   come from dispatch bases matched to app licences, and the band covers bases that could not be
+   identified, which may include car services. Legend and aria-label describe the band. Chrome checks at
+   320/375/768/1200 px, keyboard, and a visible error on a missing extract.
+5. Verify January 2019 (done 2026-12-17). Three checks, all consistent with no step at the handover:
+   - Daily app trips rose from 683,592 in January to 716,754 FHVHV in February (+4.85%). Yellow, the
+     seasonal control, rose 1.35% per day over the same two months.
+   - App trips per yellow trip rose 3.5% from January to February. Month-to-month changes from 2018-08
+     to 2019-01 ranged from −3.8% to +6.6%, and the two months before the handover were +4.2% and +3.8%.
+   - The 2019-02 share (72.4%) falls inside January's range (71.7%–73.5%).
+
+   January's unidentified bases (63,472 a day) are within 10% of the 2018 level (70,000–72,000 a day),
+   so no app volume moved into them just before the handover. The January ride-hail exclusion is removed
+   from M4.0's story 3 rules and from M4.4.
+6. Decision log (done 2026-12-17). The 2026-12-04 and 2026-12-07 rules carry "Revised 2026-12-17" lines,
+   and a new entry records app-only ride-hail with the unknown-base band.
+7. Release. `make site-extracts`, commit the extract, check the branch preview, merge, verify production,
+   and record it here.
+
+**Verification, three layers (M4.2–M4.4).**
+- dbt: `app` + `other` + `unknown` = fhv trips in `fct_trips_daily_zone` per month and pickup zone,
+  null zones included.
+- Extract generation: `site_data.py` checks each extract's aggregates against its source mart before
+  writing.
+- CI (offline): committed extracts internally consistent, complete, coverage rule satisfied.
+- Per story page: `node --test` for calculations, nulls, zero denominators and gated months;
+  `tools/check_site_extracts.mjs` extended to the new files; Chrome checks at 320/375/768/1200 px,
+  keyboard use, visible error on a missing extract; a limitations section; branch preview, then
+  production verified and recorded here.
+
+**M4.3 Story 2, "The rise of ride-hail".** The four analyses in M4.0, on the M3 page pattern.
+
+**M4.4 Story 3, "COVID and recovery".** Recovery index by service and borough. May go before M4.3.
+
+**M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
+
+**M4.6 "How this is built" and public dbt docs.**
+- Page: architecture, lineage, data quality results and costs (§3).
+- `make site-dbt-docs`: `dbt docs generate` locally, static export to `site/dbt/`, committed
+  (`target/` is gitignored and Workers Builds can't reach the homelab).
+- Before committing, scan the files for hostnames, MinIO endpoints, local paths and `.env` values.
+- Refreshed with each extracts regeneration; the build check fails if `site/dbt/index.html` is missing.
+
+**M4.7 Release.** Production verification, screenshots, README.
+
+| Step | Status |
+|---|---|
+| M4.0 Methodology | Documented 2026-12-15; story 2 trimmed 2026-12-17. 95% gate at the published grain; citywide range before 2019-02. |
+| M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
+| M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
+| M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
+| M4.2 Home page switch | Steps 1–6 done 2026-12-17; release (step 7) pending. |
+| M4.3 Story 2 | To do |
+| M4.4 Story 3 | To do |
+| M4.5 Home story index | To do |
+| M4.6 How it's built, dbt docs | To do |
+| M4.7 Release | To do |
+
+### M5 plan: data explorer (outlined 2026-12-17)
+
+An outline only. Write the detailed plan after M4.7 ships.
+
+**Goal.** Let visitors answer their own questions from the published Gold aggregates, with the same
+guardrails the stories use. It must stay static: no backend, within the §4 serving size budget.
+
+**Semantic layer first.** Write the allowed metrics, dimensions and grain into the plan before any UI:
+- Metrics, e.g. trips, trips per day, share of services, median fare per mile.
+- Dimensions, e.g. month, service, borough, pickup zone.
+- Which combinations each metric supports.
+Encode M4's rules as data: every cell carries coverage and suppression flags, computed at the cell's
+own grain (M4.0), and ride-hail before
+2019-02 carries its range. The UI disables unsupported slices or shows ranges, and never invents a
+number. `ride_hail.py` from M4.1c supplies these flags.
+
+**Data.** One or a few explorer Parquet files exported from Gold, with a check against the source marts
+before writing, like `site_data.py`. Month × zone × service is about 210k rows (§4), within budget.
+Served as static assets or from R2; queried in the browser with DuckDB-WASM, as §4 already allows.
+
+**Frontend (ADR 0002 before code).** ADR 0001 rejected Evidence and Observable Framework on
+2026-12-07 because neither was shipping releases. It chose plain HTML and Observable Plot, to be
+revisited "if hand-written pages stop scaling". An explorer with shared, URL-encoded state is that test.
+Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both tools' release activity.
+
+**Steps.**
+- M5.0 semantic layer and ADR 0002.
+- M5.1 extract and its checks.
+- M5.2 explorer page.
+- M5.3 tests: guardrails, URL state, Chrome widths and keyboard, as in M4.
+- M5.4 release.
 
 ## 12. Carry-over from `lakehouse`
 
@@ -759,6 +1123,8 @@ too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` al
   services. Refinement if needed later: a `fhv_bases` seed (base number → company) to split out the app bases.
   Check pickup-zone coverage in 2015–2016 before relying on those years.
   *Revised 2026-12-07:* fhv counts as ride-hail only through 2019-01 (see below).
+  *Revised 2026-12-17:* before 2019-02 only classified `app` fhv trips count as ride-hail; unidentified bases
+  are shown as a band, not counted (see the 2026-12-17 entry). The `fhv_bases` seed is that refinement.
 - **2026-12-04 — Gold skips empty windows instead of letting dbt write a placeholder.** dbt-duckdb's `external`
   materialization turns an empty result into one all-NULL row (written to `__HIVE_DEFAULT_PARTITION__` under
   `PARTITION_BY`) and rebuilds the model's view with `where <every column> is not null`, which hides real rows
@@ -787,6 +1153,8 @@ too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` al
   The site's ride-hail line is `fhv` up to 2019-01 followed by `fhvhv` from 2019-02, and later `fhv` trips stay
   off it (the site compares taxis with apps). This is a presentation rule: Silver and Gold keep
   `service = 'fhv'` for every month, so nothing upstream changes.
+  *Revised 2026-12-17:* the split month is unchanged, but before it the line is `app` trips only, and the rule
+  now lives in one place, `ride_hail.SPLIT_MONTH` and `ride_hail.SERIES`, used by the home page and stories.
 - **2026-12-07 — Weekly Silver VACUUM; no OPTIMIZE.** Measured on 2026-12-07: Silver partitions hold 1–7 files
   (median ~100 MB for yellow/fhvhv; green's months are small, one ~3 MB file each), because every write
   replaces a whole month in one commit; there is nothing for OPTIMIZE to compact. Replaced versions' files,
@@ -830,3 +1198,27 @@ too (`+key:"gold/int_trips__unioned" and group:"gold"` in the UI); a bare `+` al
   the toll (yellow inbound +7.2% in 2024, +16.8% in 2025; ride-hail −0.6% then −3.8%) and 2026 so far, so
   2025's change isn't read as the toll's whole effect. The map's decrease color is red, not a service color.
   Extract reconciliation moved from the deploy check to pytest; `make check` runs the page's Node tests.
+- **2026-12-17 — Trim story 2; the data explorer becomes M5 (old M5 moves to M6).** Most of M4.1's
+  complexity served one analysis: ride-hail share by borough, 2015–2018. There, unknown bases (8.5–43.8%
+  of FHV trips a month) and app pickup coverage of 92–95% from 2016-07 to 2018-12 overlap. At 95% the gate
+  removed all 30 months of the rise; at 90% the unknown-base bounds stayed wide (Bronx, January 2015:
+  16% to 66%). Story 2 keeps citywide ride-hail as a range before 2019-02 and starts borough shares in
+  2019-02, where every month passes the gate at 98%. The pickup gate is fixed at 95%, which matters
+  only for the 2019-01 baseline. Rejected: a missing-pickup bounds extension (more method for one
+  chart) and building the explorer instead of the stories (it moves the same caveats into every slice
+  and adds a serving stack). The M4.1a/b classification work carries over: the explorer encodes the
+  same rules as per-cell flags. Same day: story 2's yellow analyses run to 2025, the last complete year,
+  not 2019. The earlier cutoff came from the original §3 wording, not from the data (yellow pickup
+  coverage stays above 97.9% from 2015 to 2026-09). The claims split at 2020 so story 2 doesn't take
+  on story 3's recovery metric. Also the same day: the pickup gate follows the grain of the published
+  figure. One recording glitch (21–26 May 2013, 94.83% that month) would otherwise remove all of 2013,
+  which is 98.1% covered, from the annual yellow borough series. Rejected: keeping a monthly gate for
+  annual figures (it drops a well-covered year), and patching the week (it invents data).
+- **2026-12-17 — The home page's ride-hail line before 2019-02 counts classified app trips only, with a band.**
+  `monthly_trips.json` reads `ride_hail.SERIES`: `ride_hail` is `app` (FHV bases matched to an app license
+  before 2019-02, FHVHV after), `unknown_base` is FHV from unidentified bases before 2019-02, and `car_service`
+  is FHV from 2019-02. The chart draws a band from `ride_hail` to `ride_hail + unknown_base`, the same range
+  as story 2.3, so the home page and the story can't disagree. The extract is reconciled month by month
+  against `fct_trips_daily_zone` before writing, so the headline total is unchanged (4,412,927,908) and a
+  stale history mart fails the export. Rejected: the app line alone (it understates 2015–2016 and leaves the
+  caveat to a note most readers skip), and a dashed unknown-base line (it reads as a fourth service).

@@ -76,6 +76,7 @@
     content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
     vertical-align: middle; margin-right: 6px; background: var(--swatch);
   }
+  .legend span.band::before { height: 10px; opacity: .25; }
   #chart:empty { min-height: 320px; }
   #chart svg { overflow: visible; }
 
@@ -109,14 +110,16 @@
       <span style="--swatch: var(--yellow)">Yellow taxi</span>
       <span style="--swatch: var(--green)">Green taxi</span>
       <span style="--swatch: var(--ride-hail)">Uber, Lyft and other apps</span>
+      <span class="band" style="--swatch: var(--ride-hail)">Unidentified for-hire bases, 2015 to January 2019</span>
     </div>
-    <div id="chart" role="img" aria-label="Line chart of monthly trips: yellow taxis, green taxis and ride-hail apps"></div>
+    <div id="chart" role="img" aria-label="Line chart of monthly trips: yellow taxis, green taxis and ride-hail apps, with a shaded range above the ride-hail line for unidentified for-hire bases from 2015 to January 2019"></div>
   </figure>
 
   <div class="notes">
     <details><summary>What does the purple line include before 2019?</summary>
-      <p>The city began publishing for-hire trips in 2015. Through January 2019, it grouped app bookings with black cars and other car services. The records don’t distinguish them, so the purple line includes all three.</p>
-      <p>From February 2019, the line counts only high-volume ride-hail apps. Other car services still contribute to the overall trip count.</p>
+      <p>The city began publishing for-hire trips in 2015. Through January 2019, it grouped app bookings with black cars and other car services, and each record names only the dispatching base, not the company.</p>
+      <p>We count a base as an app base when, in February and March 2019, the city’s records show it dispatching trips under exactly one app license. The purple line shows those trips. The shaded band above it covers bases we couldn’t identify: some dispatched for apps, others were car services. If our matched bases are right, the true number of app trips lies between the line and the top of the band.</p>
+      <p>From February 2019, the city publishes app trips separately, so the band ends and the line is exact. Other car services still count toward the overall trip total.</p>
     </details>
     <details><summary>Which trips count?</summary>
       <p>We count trips with a positive duration and a pickup in the month of the published file. Taxi trips also need a positive fare. Until mid-2017, for-hire bases recorded pickups only, so we include those trips without a duration.</p>
@@ -187,7 +190,13 @@
     const el = document.getElementById("chart");
     const width = el.clientWidth;
     const color = { yellow: cssVar("--yellow"), green: cssVar("--green"), ride_hail: cssVar("--ride-hail") };
-    rows = rows.filter(d => d.series in SERIES);
+    const unidentified = new Map(rows.filter(d => d.series === "unknown_base").map(d => [d.month, d.trips]));
+    const lines = rows
+      .filter(d => d.series in SERIES)
+      .map(d => (d.series === "ride_hail" && unidentified.has(d.month) ? { ...d, high: d.trips + unidentified.get(d.month) } : d));
+    const band = lines.filter(d => d.high !== undefined);
+    const tripsLabel = d => (d.high === undefined ? `${fmtInt(d.trips)} trips`
+      : `${fmtInt(d.trips)} to ${fmtInt(d.high)} trips\nUpper end includes unidentified bases`);
     const chart = Plot.plot({
       width,
       height: Math.max(320, Math.min(440, width * 0.5)),
@@ -198,10 +207,11 @@
       color: { domain: Object.keys(color), range: Object.values(color) },
       marks: [
         Plot.ruleY([0], { stroke: cssVar("--rule") }),
-        Plot.line(rows, { x: "date", y: "trips", stroke: "series", strokeWidth: 2, curve: "monotone-x" }),
-        Plot.tip(rows, Plot.pointerX({
+        Plot.areaY(band, { x: "date", y1: "trips", y2: "high", fill: color.ride_hail, fillOpacity: 0.22, curve: "monotone-x" }),
+        Plot.line(lines, { x: "date", y: "trips", stroke: "series", strokeWidth: 2, curve: "monotone-x" }),
+        Plot.tip(lines, Plot.pointerX({
           x: "date", y: "trips", stroke: "series",
-          title: d => `${SERIES[d.series]}\n${monthLabel(d.month)}\n${fmtInt(d.trips)} trips`,
+          title: d => `${SERIES[d.series]}\n${monthLabel(d.month)}\n${tripsLabel(d)}`,
         })),
       ],
     });

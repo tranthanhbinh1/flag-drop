@@ -1,5 +1,6 @@
 import dagster as dg
 
+from flag_drop.assets.gold import fhv_history_sensor, gold_monthly_dbt_assets
 from flag_drop.definitions import defs
 
 
@@ -39,14 +40,62 @@ def test_multi_model_reconciliation_test_is_a_check_on_the_fact():
     assert "assert_fct_trips_daily_zone_reconciles" in checks
 
 
-def test_marts_are_monthly_partitions_and_views_are_not():
+def test_monthly_marts_and_unpartitioned_history():
     g = graph()
     fact = g.get(key("gold/fct_trips_daily_zone"))
     assert isinstance(fact.partitions_def, dg.MonthlyPartitionsDefinition)
     assert fact.partitions_def.get_first_partition_key() == "2009-01-01"
     assert g.get(key("gold/fct_trip_quality_monthly")).partitions_def == fact.partitions_def
+    assert g.get(key("gold/fct_trips_hourly_area")).partitions_def == fact.partitions_def
     for view in ("gold/stg_silver__yellow", "gold/int_trips__unioned", "gold/stg_taxi_zones"):
         assert g.get(key(view)).partitions_def is None, view
+
+    base = key("gold/fct_fhv_trips_monthly_base")
+    classified = key("gold/fct_fhv_trips_monthly_classified")
+    assert g.get(base).partitions_def is None
+    assert g.get(classified).partitions_def is None
+    assert g.get(base).parent_keys == {key("gold/stg_silver__fhv")}
+    assert g.get(classified).parent_keys == {base, key("gold/fhv_bases")}
+    check = "assert_fct_fhv_trips_monthly_classified_reconciles"
+    assert check in {c.name for c in g.asset_check_keys if c.asset_key == classified}
+    assert check not in {c.name for c in gold_monthly_dbt_assets.check_keys}
+    assert defs.resolve_job_def("refresh_fhv_history").asset_layer.executable_asset_keys == {
+        base,
+        classified,
+        key("gold/stg_silver__fhv"),
+        key("gold/fhv_bases"),
+    }
+
+
+def test_history_sensor_waits_for_all_changed_fhv_months():
+    with dg.DagsterInstance.ephemeral() as instance:
+
+        def emit(asset, month):
+            instance.report_runless_asset_event(dg.AssetMaterialization(asset_key=key(asset), partition=month))
+
+        def tick(cursor=None):
+            with dg.build_sensor_context(instance=instance, cursor=cursor) as context:
+                return fhv_history_sensor.evaluate_tick(context)
+
+        daily = "gold/fct_trips_daily_zone"
+        jan, feb = "2019-01-01", "2019-02-01"
+        emit(daily, jan)
+        assert not tick().run_requests
+        emit("silver/fhv", jan)
+        emit("silver/fhv", feb)
+        emit(daily, feb)
+        assert not tick().run_requests
+        emit(daily, jan)
+        first = tick()
+        assert first.run_requests and len(first.run_requests) == 1
+        emit(daily, "2012-01-01")
+        assert not tick(first.cursor).run_requests
+        emit("silver/fhv", jan)
+        assert not tick(first.cursor).run_requests
+        emit(daily, jan)
+        second = tick(first.cursor)
+        assert second.run_requests and len(second.run_requests) == 1
+        assert second.run_requests[0].run_key != first.run_requests[0].run_key
 
 
 def silver_month(root, dataset: str, month: str) -> None:
@@ -74,7 +123,7 @@ def test_silver_months_between_spans_every_dataset(tmp_path):
 def test_monthly_marts_skip_dbt_for_a_window_without_silver(tmp_path):
     from dagster_dbt import DbtCliResource
 
-    from flag_drop.assets.gold import dbt_project, gold_monthly_dbt_assets
+    from flag_drop.assets.gold import dbt_project
     from flag_drop.resources import SilverTables
 
     class NoDbt(DbtCliResource):
