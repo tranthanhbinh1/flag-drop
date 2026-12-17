@@ -860,7 +860,7 @@ The rise passes the M4.0 claim rule: the 2017 lower bound is above the 2015 uppe
 continuous: 2019-02's FHVHV share falls inside January 2019's range, which independently supports the
 seed classification.
 
-**M4.2 Reconcile, then switch the home page (planned 2026-12-17).** From 2015-01 to 2019-01 the ride-hail
+**M4.2 Reconcile, then switch the home page (done 2026-12-17).** From 2015-01 to 2019-01 the ride-hail
 line drops from all FHV trips to classified app trips (2015-01: 2.72M to 1.63M). Headline numbers don't
 change: the total includes every series, and the app-to-yellow multiple uses 2025, after the split.
 
@@ -898,8 +898,12 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
    from M4.0's story 3 rules and from M4.4.
 6. Decision log (done 2026-12-17). The 2026-12-04 and 2026-12-07 rules carry "Revised 2026-12-17" lines,
    and a new entry records app-only ride-hail with the unknown-base band.
-7. Release. `make site-extracts`, commit the extract, check the branch preview, merge, verify production,
-   and record it here.
+7. Release (done 2026-12-17). Extract committed in `985d81b`; branch preview checked; merged to `main`
+   in PR #6 (`a9a4bad`), Workers Builds and `check` passed. Production verified at
+   https://flag-drop.tranngocthanhbinh01.workers.dev/: `/`, `/congestion/` and the extracts return 200;
+   the page and `monthly_trips.json` are byte-identical to the commit (647 rows, 49 `unknown_base` months
+   2015-01..2019-01, total 4,412,927,908); the chart shows the band and the headline numbers are
+   unchanged (4.41 billion, −73%, 5.2×, −96%).
 
 **Verification, three layers (M4.2–M4.4).**
 - dbt: `app` + `other` + `unknown` = fhv trips in `fct_trips_daily_zone` per month and pickup zone,
@@ -933,7 +937,7 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
 | M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
-| M4.2 Home page switch | Steps 1–6 done 2026-12-17; release (step 7) pending. |
+| M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | To do |
 | M4.4 Story 3 | To do |
 | M4.5 Home story index | To do |
