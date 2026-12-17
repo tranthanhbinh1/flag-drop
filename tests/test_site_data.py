@@ -18,35 +18,52 @@ from flag_drop.site_data import (
     write_json,
 )
 
+GOLD_TABLES = """
+    create schema gold;
+    create table gold.fct_trips_daily_zone (
+        pickup_month date, pickup_date date, pickup_location_id integer, service varchar, trips bigint
+    );
+    create table gold.fct_fhv_trips_monthly_classified (
+        pickup_month date, pickup_location_id integer, class varchar, trips bigint
+    );
+"""
+
 
 @pytest.fixture
 def con() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
-    con.execute("create schema gold")
-    con.execute(
-        "create table gold.fct_trips_daily_zone (pickup_month date, pickup_date date, service varchar, trips bigint)"
+    con.execute(GOLD_TABLES)
+    con.executemany(
+        "insert into gold.fct_trips_daily_zone values (?, ?, ?, ?, ?)",
+        [
+            (date(2025, 2, 1), date(2025, 2, 3), 161, "yellow", 5),
+            (date(2025, 1, 1), date(2025, 1, 1), 161, "yellow", 10),
+            (date(2025, 1, 1), date(2025, 1, 2), 161, "yellow", 15),
+            (date(2025, 1, 1), date(2025, 1, 1), 161, "fhvhv", 100),
+            (date(2025, 1, 1), date(2025, 1, 1), 161, "green", 7),
+            (date(2019, 1, 1), date(2019, 1, 1), 161, "fhv", 20),
+            (date(2019, 2, 1), date(2019, 2, 1), 161, "fhv", 2),
+            (date(2019, 2, 1), date(2019, 2, 1), 161, "fhvhv", 30),
+            (date(2025, 1, 1), date(2025, 1, 1), 161, "fhv", 3),
+        ],
     )
     con.executemany(
-        "insert into gold.fct_trips_daily_zone values (?, ?, ?, ?)",
+        "insert into gold.fct_fhv_trips_monthly_classified values (?, ?, ?, ?)",
         [
-            (date(2025, 2, 1), date(2025, 2, 3), "yellow", 5),
-            (date(2025, 1, 1), date(2025, 1, 1), "yellow", 10),
-            (date(2025, 1, 1), date(2025, 1, 2), "yellow", 15),
-            (date(2025, 1, 1), date(2025, 1, 1), "fhvhv", 100),
-            (date(2025, 1, 1), date(2025, 1, 1), "green", 7),
-            (date(2019, 1, 1), date(2019, 1, 1), "fhv", 20),
-            (date(2019, 2, 1), date(2019, 2, 1), "fhv", 2),
-            (date(2019, 2, 1), date(2019, 2, 1), "fhvhv", 30),
-            (date(2025, 1, 1), date(2025, 1, 1), "fhv", 3),
+            (date(2019, 1, 1), 161, "app", 12),
+            (date(2019, 1, 1), 161, "unknown", 8),
+            (date(2019, 2, 1), 161, "other", 2),
+            (date(2025, 1, 1), 161, "other", 3),
         ],
     )
     return con
 
 
-def test_monthly_trips_sums_days_into_months_by_series(con):
+def test_monthly_trips_splits_fhv_by_class_before_the_handover(con):
     payload = monthly_trips(con)
     assert payload["rows"] == [
-        {"month": "2019-01", "series": "ride_hail", "trips": 20},
+        {"month": "2019-01", "series": "ride_hail", "trips": 12},
+        {"month": "2019-01", "series": "unknown_base", "trips": 8},
         {"month": "2019-02", "series": "car_service", "trips": 2},
         {"month": "2019-02", "series": "ride_hail", "trips": 30},
         {"month": "2025-01", "series": "car_service", "trips": 3},
@@ -58,11 +75,20 @@ def test_monthly_trips_sums_days_into_months_by_series(con):
     assert (payload["first_month"], payload["last_month"]) == ("2019-01", "2025-02")
 
 
+def test_monthly_trips_keeps_the_headline_total(con):
+    extract = sum(row["trips"] for row in monthly_trips(con)["rows"])
+    assert extract == con.execute("select sum(trips) from gold.fct_trips_daily_zone").fetchone()[0]
+
+
+def test_monthly_trips_refuses_a_stale_history_mart(con):
+    con.execute("delete from gold.fct_fhv_trips_monthly_classified where class = 'unknown'")
+    with pytest.raises(ValueError, match="2019-01"):
+        monthly_trips(con)
+
+
 def test_empty_fact_refuses_to_export():
     con = duckdb.connect()
-    con.execute(
-        "create schema gold; create table gold.fct_trips_daily_zone (pickup_month date, service varchar, trips bigint)"
-    )
+    con.execute(GOLD_TABLES)
     with pytest.raises(ValueError, match="empty"):
         monthly_trips(con)
 

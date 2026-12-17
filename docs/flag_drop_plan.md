@@ -740,8 +740,8 @@ and multiply by 100. An index of 100 means equal daily volume. Require usable da
 and a positive baseline. A measured zero in the comparison month gives an index of zero. Apply
 the 95% gate to both periods for borough comparisons.
 
-Until M4.2 verifies January 2019 ride-hail, omit all January ride-hail recovery points. Describe
-unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
+January 2019 ride-hail was verified in M4.2 (2026-12-17), so January recovery points are published like
+any other month. Describe unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
 
 **M4.1a Classification research (completed 2026-12-15).** Run the
 [notebook](../notebooks/fhv_base_classification.ipynb) with the project kernel to regenerate
@@ -860,10 +860,46 @@ The rise passes the M4.0 claim rule: the 2017 lower bound is above the 2015 uppe
 continuous: 2019-02's FHVHV share falls inside January 2019's range, which independently supports the
 seed classification.
 
-**M4.2 Reconcile, then switch the home page.**
-- `site_data.py`: ride-hail before 2019-02 = `app` only. `other` and `unknown` stay as their own series,
-  so the headline total doesn't change (tested: equals the pre-switch total).
-- Update the decision-log rules of 2026-12-04 and 2026-12-07.
+**M4.2 Reconcile, then switch the home page (planned 2026-12-17).** From 2015-01 to 2019-01 the ride-hail
+line drops from all FHV trips to classified app trips (2015-01: 2.72M to 1.63M). Headline numbers don't
+change: the total includes every series, and the app-to-yellow multiple uses 2025, after the split.
+
+1. One source for the split rule. `monthly_trips()` reads `ride_hail.SERIES` instead of its own `case` on
+   `service`. `site_data.py` imports `SPLIT_MONTH` from `ride_hail.py`; `FHV_RIDE_HAIL_LAST_MONTH` goes.
+
+   | Extract series | From SERIES | Home chart |
+   |---|---|---|
+   | `yellow`, `green` | unchanged | lines |
+   | `ride_hail` | `app`: FHV app bases before 2019-02, FHVHV from 2019-02 | line |
+   | `unknown_base` | `unknown`, before 2019-02 only | band above the ride-hail line |
+   | `car_service` | `other`: FHV from 2019-02 | not drawn; counted in the total |
+
+2. Reconcile before writing. `monthly_trips()` raises if any month's extract total differs from
+   `sum(trips)` in `fct_trips_daily_zone`. This catches a stale history mart (the M4.1b sensor note)
+   at export time, before it reaches the site.
+3. Tests in `test_site_data.py`. The fixture gains `fct_fhv_trips_monthly_classified`. Cover the series
+   mapping, totals equal to the daily fact per month and overall, and the reconcile check raising on a
+   stale mart.
+4. Home page. Draw a light ride-hail band from `ride_hail` to `ride_hail + unknown_base`, 2015-01 to
+   2019-01, with one `Plot.areaY` mark under the line; it meets the line at the handover. Tooltip shows
+   the range before 2019-02. Rewrite the note "What does the purple line include before 2019?": app trips
+   come from dispatch bases matched to app licences, and the band covers bases that could not be
+   identified, which may include car services. Legend and aria-label describe the band. Chrome checks at
+   320/375/768/1200 px, keyboard, and a visible error on a missing extract.
+5. Verify January 2019 (done 2026-12-17). Three checks, all consistent with no step at the handover:
+   - Daily app trips rose from 683,592 in January to 716,754 FHVHV in February (+4.85%). Yellow, the
+     seasonal control, rose 1.35% per day over the same two months.
+   - App trips per yellow trip rose 3.5% from January to February. Month-to-month changes from 2018-08
+     to 2019-01 ranged from −3.8% to +6.6%, and the two months before the handover were +4.2% and +3.8%.
+   - The 2019-02 share (72.4%) falls inside January's range (71.7%–73.5%).
+
+   January's unidentified bases (63,472 a day) are within 10% of the 2018 level (70,000–72,000 a day),
+   so no app volume moved into them just before the handover. The January ride-hail exclusion is removed
+   from M4.0's story 3 rules and from M4.4.
+6. Decision log (done 2026-12-17). The 2026-12-04 and 2026-12-07 rules carry "Revised 2026-12-17" lines,
+   and a new entry records app-only ride-hail with the unknown-base band.
+7. Release. `make site-extracts`, commit the extract, check the branch preview, merge, verify production,
+   and record it here.
 
 **Verification, three layers (M4.2–M4.4).**
 - dbt: `app` + `other` + `unknown` = fhv trips in `fct_trips_daily_zone` per month and pickup zone,
@@ -878,8 +914,7 @@ seed classification.
 
 **M4.3 Story 2, "The rise of ride-hail".** The four analyses in M4.0, on the M3 page pattern.
 
-**M4.4 Story 3, "COVID and recovery".** Recovery index by service and borough. May go before M4.3, but
-then without ride-hail for 2019-01 until M4.2 is done.
+**M4.4 Story 3, "COVID and recovery".** Recovery index by service and borough. May go before M4.3.
 
 **M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
 
@@ -898,7 +933,7 @@ then without ride-hail for 2019-01 until M4.2 is done.
 | M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
-| M4.2 Home page switch | To do |
+| M4.2 Home page switch | Steps 1–6 done 2026-12-17; release (step 7) pending. |
 | M4.3 Story 2 | To do |
 | M4.4 Story 3 | To do |
 | M4.5 Home story index | To do |
@@ -1088,6 +1123,8 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   services. Refinement if needed later: a `fhv_bases` seed (base number → company) to split out the app bases.
   Check pickup-zone coverage in 2015–2016 before relying on those years.
   *Revised 2026-12-07:* fhv counts as ride-hail only through 2019-01 (see below).
+  *Revised 2026-12-17:* before 2019-02 only classified `app` fhv trips count as ride-hail; unidentified bases
+  are shown as a band, not counted (see the 2026-12-17 entry). The `fhv_bases` seed is that refinement.
 - **2026-12-04 — Gold skips empty windows instead of letting dbt write a placeholder.** dbt-duckdb's `external`
   materialization turns an empty result into one all-NULL row (written to `__HIVE_DEFAULT_PARTITION__` under
   `PARTITION_BY`) and rebuilds the model's view with `where <every column> is not null`, which hides real rows
@@ -1116,6 +1153,8 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   The site's ride-hail line is `fhv` up to 2019-01 followed by `fhvhv` from 2019-02, and later `fhv` trips stay
   off it (the site compares taxis with apps). This is a presentation rule: Silver and Gold keep
   `service = 'fhv'` for every month, so nothing upstream changes.
+  *Revised 2026-12-17:* the split month is unchanged, but before it the line is `app` trips only, and the rule
+  now lives in one place, `ride_hail.SPLIT_MONTH` and `ride_hail.SERIES`, used by the home page and stories.
 - **2026-12-07 — Weekly Silver VACUUM; no OPTIMIZE.** Measured on 2026-12-07: Silver partitions hold 1–7 files
   (median ~100 MB for yellow/fhvhv; green's months are small, one ~3 MB file each), because every write
   replaces a whole month in one commit; there is nothing for OPTIMIZE to compact. Replaced versions' files,
@@ -1175,3 +1214,11 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   figure. One recording glitch (21–26 May 2013, 94.83% that month) would otherwise remove all of 2013,
   which is 98.1% covered, from the annual yellow borough series. Rejected: keeping a monthly gate for
   annual figures (it drops a well-covered year), and patching the week (it invents data).
+- **2026-12-17 — The home page's ride-hail line before 2019-02 counts classified app trips only, with a band.**
+  `monthly_trips.json` reads `ride_hail.SERIES`: `ride_hail` is `app` (FHV bases matched to an app license
+  before 2019-02, FHVHV after), `unknown_base` is FHV from unidentified bases before 2019-02, and `car_service`
+  is FHV from 2019-02. The chart draws a band from `ride_hail` to `ride_hail + unknown_base`, the same range
+  as story 2.3, so the home page and the story can't disagree. The extract is reconciled month by month
+  against `fct_trips_daily_zone` before writing, so the headline total is unchanged (4,412,927,908) and a
+  stale history mart fails the export. Rejected: the app line alone (it understates 2015–2016 and leaves the
+  caveat to a note most readers skip), and a dashed unknown-base line (it reads as a fourth service).
