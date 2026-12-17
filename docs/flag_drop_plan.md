@@ -741,7 +741,10 @@ and a positive baseline. A measured zero in the comparison month gives an index 
 the 95% gate to both periods for borough comparisons.
 
 January 2019 ride-hail was verified in M4.2 (2026-12-17), so January recovery points are published like
-any other month. Describe unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
+any other month. The January baseline uses app trips only, a lower bound: unidentified bases added 9.3%
+on top. The app-only figure is still the better estimate. App trips run on smoothly into February's FHVHV
+(+4.85% a day, against +1.35% for yellow). Counting the unidentified bases as apps would instead show a
+4.1% step down at the handover, against a rising trend. Describe unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
 
 **M4.1a Classification research (completed 2026-12-15).** Run the
 [notebook](../notebooks/fhv_base_classification.ipynb) with the project kernel to regenerate
@@ -916,9 +919,59 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
   keyboard use, visible error on a missing extract; a limitations section; branch preview, then
   production verified and recorded here.
 
-**M4.3 Story 2, "The rise of ride-hail".** The four analyses in M4.0, on the M3 page pattern.
+**Story pages, shared rules (planned 2026-12-17).** Story 2 ships first: its measures already exist in
+`ride_hail.py` and it explains the home page's new band. Story 3 follows.
+- Python computes every published value: counts, shares, ranges, the recovery index and a `usable` flag
+  from `gates()`. The page's `metrics.mjs` only selects rows, formats numbers and applies the claim rule.
+  This departs from M3, whose page divided raw sums, so the range and gate rules live in one language.
+  The M5 explorer reads the same values and flags.
+- Each page follows the M3 layout: `site/<story>/` with `index.html`, `story.js`, `story.css` and
+  `metrics.mjs`. It has a lede computed from the extracts, a methodology and limitations section, and links
+  to the other stories.
+- New extracts go into `site_data.EXTRACTS`, `tools/check_site_extracts.mjs` and
+  `test_every_extract_has_a_builder_and_a_deploy_check`. Each is reconciled to its source before writing.
+  A pytest on the committed files checks citywide totals against `monthly_trips.json`.
+- Release as in M4.2: Chrome at 320/375/768/1200 px and keyboard, a visible error on a missing extract,
+  `node --test` in `make test-site`, branch preview, then production verified and recorded here.
 
-**M4.4 Story 3, "COVID and recovery".** Recovery index by service and borough. May go before M4.3.
+**M4.3 Story 2, "The rise of ride-hail".** The four analyses in M4.0.
+1. Extracts. `ride_hail_yellow_annual.json`: year × geography (citywide and the five boroughs), trips,
+   and `usable` from the annual yellow gate. `ride_hail_share_monthly.json`: month × geography, ride-hail
+   low and high counts and shares, and `usable` from the monthly gate (citywide is always usable). The
+   citywide yellow total is reconciled to `fct_trips_daily_zone` before writing.
+2. pytest: builders on fixtures, plus committed-extract agreement with `monthly_trips.json` for citywide
+   yellow and ride-hail per month.
+3. `metrics.mjs` and node tests:
+   - the claim rule: a rise only when the later lower bound exceeds the earlier upper bound;
+   - percentage change split at 2020: 2011→2019 explained, 2019→2025 described, never 2011→2025;
+   - borough-months that fail the gate are skipped and shown as gaps.
+4. Page sections:
+   - Lede.
+   - Yellow 2011–2025, annual, with the 2020 break.
+   - Where yellow stopped going: borough small multiples, each panel on its own y-scale and labelled with
+     its 2011→2019 change, since Manhattan (155M yellow trips in 2013) and the Bronx (96,516) can't share
+     an axis.
+   - Citywide ride-hail share: the band until 2019-01, then a line.
+   - Ride-hail share by borough from 2019-02.
+   - Limitations: unidentified bases, the pickup gate, the May 2013 recording gap, Newark, and green
+     taxis. Green taxis started serving street hails outside Manhattan in August 2013, so part of
+     yellow's outer-borough decline after 2013 went to green, not to ride-hail.
+5. Release.
+
+**M4.4 Story 3, "COVID and recovery".** Recovery index by service (yellow, green, ride-hail) and
+geography, 2020 to the latest month, as defined in M4.0.
+1. Computation. `recovery_index(con)` builds on `ride_hail.SERIES` and `gates()`. Borough rows need the
+   gate to pass both in the month and in its 2019 baseline.
+2. pytest. Feb 2020 and Feb 2024 have 29 days against 28 in Feb 2019. A measured zero gives an index of 0;
+   a missing month, a zero baseline or a gated borough-month gives null.
+3. Extract. `recovery_monthly.json`, about 1.5k rows. Citywide trips must equal `monthly_trips.json`.
+4. Page sections:
+   - Lede: the April 2020 collapse and the latest index by service.
+   - Citywide recovery curves, with a reference line at 100.
+   - Borough small multiples.
+   - "Still below 2019 levels as of <latest month>".
+   - Limitations, including the January baseline note in M4.0.
+5. Release.
 
 **M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
 
@@ -938,8 +991,8 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
-| M4.3 Story 2 | To do |
-| M4.4 Story 3 | To do |
+| M4.3 Story 2 | Planned 2026-12-17; next. |
+| M4.4 Story 3 | Planned 2026-12-17; after M4.3. |
 | M4.5 Home story index | To do |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
