@@ -671,12 +671,24 @@ NYC boroughs. Report it separately from missing locations and exclude it from bo
 
 - Citywide counts and shares never depend on pickup coverage. They include trips with missing pickups.
 - Borough comparisons use a 95% gate (set 2026-12-17). Each participating service needs a known pickup
-  share of at least 95% that month, compared unrounded. Otherwise suppress the whole month's borough
-  comparison and show the gap in the series. A missing or zero denominator fails.
+  share of at least 95% over the published period, compared unrounded. Otherwise suppress that period's
+  borough comparison and show the gap in the series. A missing or zero denominator fails.
+- The gate follows the grain of the published figure (decided 2026-12-17). Monthly analyses (story 2.4,
+  story 3) gate each month. Annual analyses (story 2.2) gate the year's pooled coverage, and also require
+  all 12 months present. A year with one bad week passes; a year with low coverage overall still fails.
+  Name any month below 95% inside a published year in the page limitations.
 - Why 95%: M4.1a found every month from 2019-02 passes at 90%, 95% and 98% for yellow, green and
   FHVHV, so from then on the gate guards against regressions, not a filter. The threshold matters only
   for 2019-01, story 3's January baseline: it passes at 95% (app 95.5%, yellow 97.9%) and fails at 98%.
-  Yellow alone reached at least 97.9% in every month from 2015. M4.1c measures 2011–2014.
+  Yellow alone reached at least 97.9% in every month from 2015.
+- Yellow 2011–2014 (measured 2026-12-17 from `fct_trips_daily_zone`): all 48 months present, monthly
+  coverage 96.9%–99.0% except May 2013 at 94.83%. On 21–26 May 2013, pickups in zones 264 and 265 rose
+  from about 3% to 22% of daily trips, then returned to normal on 27 May. That is about 550k trips without
+  a usable zone, 0.3% of 2013's 171M. 2013's annual coverage is 98.1%, so it passes the annual gate.
+  The loss was spread across boroughs. Compared with the average of the weeks two weeks before and after,
+  zoned trips fell 16–23% in every borough with volume (Manhattan −23%, Queens −21%, Bronx −19%, Brooklyn
+  −16%; Memorial Day weekend explains part of this). So small boroughs are not distorted: the Bronx's 2013
+  total (96,516) is understated by about 280 trips.
 - Explain on the page that missing pickups cannot be assigned to boroughs and may be concentrated
   in particular boroughs even when citywide coverage is high.
 
@@ -685,7 +697,7 @@ NYC boroughs. Report it separately from missing locations and exclude it from bo
 | Analysis | Window | Metric | Why |
 |---|---|---|---|
 | Story 2.1: citywide yellow | 2011–2025, annual | Trip counts | 2025 is the last complete year; 2026 is unavailable under the twelve-month rule |
-| Story 2.2: yellow by borough | 2011–2025, annual | Trip counts, gated years only | Same; M4.1c measures 2011–2014 coverage |
+| Story 2.2: yellow by borough | 2011–2025, annual | Trip counts, annual gate | Same; all 15 years pass (2013 at 98.1%) |
 | Story 2.3: citywide ride-hail vs yellow | 2015 → latest month | Range until 2019-01, then one value | Ride-hail is unavailable before 2015 |
 | Story 2.4: ride-hail share by borough | 2019-02 → latest month | Share of yellow + green + ride-hail | Borough ranges before 2019-02 are too wide |
 | Story 3: COVID and recovery | 2020 → latest month | Recovery index against the same month in 2019 | Monthly, so not limited to complete years |
@@ -699,8 +711,8 @@ recovery figures, so the same number never appears in two forms.
 1. Annual citywide yellow trips, 2011–2025, independent of pickup coverage. Require a reported count
    for every file month from January through December. If any month is missing, mark the year
    unavailable and omit comparisons that depend on it.
-2. Annual yellow pickups by borough, 2011–2025, for years in which all 12 months pass the gate with
-   yellow as the only participating service.
+2. Annual yellow pickups by borough, 2011–2025, for years that pass the annual gate with yellow as
+   the only participating service. All 15 years pass. The limitations note the May 2013 recording gap.
 
 3. Citywide ride-hail against yellow, monthly from 2015. Let `A` be ride-hail trips, `U` unknown-base
    FHV trips and `D` the sum of yellow, green and ride-hail. Through 2019-01, publish ride-hail as the
@@ -807,7 +819,7 @@ counts matched M4.1a. The post-handover FHV total was 140,117,563.
   as caught up. History is then rebuilt from newer Silver and reconciliation fails. Rerun the
   monthly partition and then `refresh_fhv_history`.
 
-**M4.1c Publication checks (scope cut 2026-12-17).** Reproduce the measurements story 2 and story 3
+**M4.1c Publication checks (scope cut 2026-12-17; done 2026-12-17).** Reproduce the measurements story 2 and story 3
 still need, from Gold, in code the extracts reuse.
 - `etl/flag_drop/ride_hail.py` takes a `connect()` connection and returns DuckDB relations that
   `site_data.py` imports in M4.3 and M4.4. Computing at extract time means it can't go stale: a dbt mart
@@ -823,8 +835,30 @@ still need, from Gold, in code the extracts reuse.
 - `make ride-hail-check` runs against MinIO and compares with `notebooks/fhv_review/`: all 141 rows of
   `monthly.csv`, the 0.95 rows of `gates.csv`, and `boroughs.csv` from 2019-02 (where `U` = 0). Counts
   must match exactly and shares within 1e-12.
-- Record yellow's 2011–2014 pickup coverage in M4.0. If any month fails the gate, story 2's yellow
-  borough series starts later; note which year.
+- Yellow's 2011–2014 coverage is recorded in M4.0. `gates()` takes the grain as a parameter: monthly
+  for 2.4 and story 3, annual for 2.2. The fixture includes a year with one failing month that passes
+  annually, and a year whose pooled coverage fails.
+
+Results (2026-12-17). `ride_hail.py` and 9 offline tests are in place (full suite 376 passed).
+`make ride-hail-check` against MinIO found 0 mismatched rows in `monthly.csv` (141 months), `gates.csv`
+and `boroughs.csv` from 2019-02. The gate also matched at 0.90 and 0.98, not only at 0.95. The annual
+yellow gate passes every year from 2011 to 2025, 2013 included; 2026 fails with 9 of 12 months, as the
+twelve-month rule requires.
+
+The citywide range is available in all 141 months, and no lower bound exceeds its upper bound:
+
+| Month | Ride-hail share of yellow + green + ride-hail |
+|---|---|
+| 2015-01 | 10.3%–16.1% |
+| 2017-01 | 49.2%–55.9% |
+| 2018-12 | 71.0%–72.9% |
+| 2019-01 | 71.7%–73.5% |
+| 2019-02 | 72.4% (FHVHV) |
+| 2026-09 | 84.5% |
+
+The rise passes the M4.0 claim rule: the 2017 lower bound is above the 2015 upper bound. The handover is
+continuous: 2019-02's FHVHV share falls inside January 2019's range, which independently supports the
+seed classification.
 
 **M4.2 Reconcile, then switch the home page.**
 - `site_data.py`: ride-hail before 2019-02 = `app` only. `other` and `unknown` stay as their own series,
@@ -860,10 +894,10 @@ then without ride-hail for 2019-01 until M4.2 is done.
 
 | Step | Status |
 |---|---|
-| M4.0 Methodology | Documented 2026-12-15; story 2 trimmed 2026-12-17. 95% gate; citywide range before 2019-02. |
+| M4.0 Methodology | Documented 2026-12-15; story 2 trimmed 2026-12-17. 95% gate at the published grain; citywide range before 2019-02. |
 | M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
-| M4.1c Publication checks | To do |
+| M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | To do |
 | M4.3 Story 2 | To do |
 | M4.4 Story 3 | To do |
@@ -882,7 +916,8 @@ guardrails the stories use. It must stay static: no backend, within the §4 serv
 - Metrics, e.g. trips, trips per day, share of services, median fare per mile.
 - Dimensions, e.g. month, service, borough, pickup zone.
 - Which combinations each metric supports.
-Encode M4's rules as data: every cell carries coverage and suppression flags, and ride-hail before
+Encode M4's rules as data: every cell carries coverage and suppression flags, computed at the cell's
+own grain (M4.0), and ride-hail before
 2019-02 carries its range. The UI disables unsupported slices or shows ranges, and never invents a
 number. `ride_hail.py` from M4.1c supplies these flags.
 
@@ -1136,4 +1171,7 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   same rules as per-cell flags. Same day: story 2's yellow analyses run to 2025, the last complete year,
   not 2019. The earlier cutoff came from the original §3 wording, not from the data (yellow pickup
   coverage stays above 97.9% from 2015 to 2026-09). The claims split at 2020 so story 2 doesn't take
-  on story 3's recovery metric.
+  on story 3's recovery metric. Also the same day: the pickup gate follows the grain of the published
+  figure. One recording glitch (21–26 May 2013, 94.83% that month) would otherwise remove all of 2013,
+  which is 98.1% covered, from the annual yellow borough series. Rejected: keeping a monthly gate for
+  annual figures (it drops a well-covered year), and patching the week (it invents data).
