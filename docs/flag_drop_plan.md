@@ -1118,6 +1118,31 @@ design system and dark mode.
    keyboard through the cards; with `story_cards.json` missing the cards still link and the rest of the page
    loads; branch preview, then production verified and recorded here.
 
+Progress (2026-12-18):
+- Step 1 committed (`e75b109`): shared story CSS and JS; header brand fix at 320 px.
+- Step 2 committed (`8c6904c`): `congestion_card`, `ride_hail_card` and `recovery_card` in `site_data.py` take
+  the story extract payloads, never a connection, so the cards can't drift from the stories. pytest rebuilds
+  the cards from the committed extracts and compares them with the committed `story_cards.json`.
+- Step 3 committed (`585680d`, layout `d3125d1`): three card links in the HTML; finding and thumbnail from
+  `story_cards.json`. `site/cards.mjs` reuses the stories' `formatShare`, `formatIndex` and `breakMonth`. The
+  recovery thumbnail shows the 2026-06 yellow break as a gap and a dashed "Yellow series break" rule. The
+  recovery card carries yellow's April 2020 low (3% of 2019), so the collapse lives on card 03 alone. Cards
+  sit in one column or three, never two plus one.
+- Step 4 committed (`438c0d8`): yellow 2011→2019 (−52%) via story 2's `yellowChangePct`; `yellowFirstYear`
+  moves to `ride-hail/metrics.mjs`, shared by story 2 and the home page; the COVID stat is gone.
+  Palette, validator with all pairs: light green #00856e (protan ΔE 6.4 → 12.5). Dark mode needed more than
+  green: yellow #f2b632 (L 0.81) and ride-hail #9d90ff (L 0.71) were above the dark band's 0.70 ceiling, so
+  dark is now yellow #cc901c, green #2bb39a, ride-hail #8f80f5, every check passing (worst protan ΔE 13.6).
+  `--accent` stays #f2b632 for text. Light yellow #c98a00 keeps a contrast WARN (2.83:1, legend and hover
+  values as relief).
+- Step 5 checks: 34 Node tests and 407 pytest tests pass. Chrome over DevTools at 320/375/768/1200 px in
+  light and dark mode: no horizontal overflow, no console errors, three findings and thumbnails, three
+  stats, thumbnail colours match the scheme and redraw when it changes. Tab reaches the three cards in order
+  with a visible focus ring; Enter follows the link. With `story_cards.json` answering 404 the cards keep
+  their links and draw nothing, and the stats, chart and lede load. Branch preview at
+  https://develop-flag-drop.tranngocthanhbinh01.workers.dev/: every changed file byte-identical to `d3125d1`
+  and the same checks pass; story 2's lede unchanged.
+
 **M4.6 "How this is built" and public dbt docs.**
 - Page: architecture, lineage, data quality results and costs (§3).
 - `make site-dbt-docs`: `dbt docs generate` locally, static export to `site/dbt/`, committed
@@ -1136,7 +1161,7 @@ design system and dark mode.
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
 | M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
-| M4.5 Home story index | Planned 2026-12-18; next. |
+| M4.5 Home story index | Steps 1–5 done 2026-12-18; branch preview verified; production pending. |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
 
