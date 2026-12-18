@@ -14,11 +14,11 @@ import {
   shareSeries,
   upToYear,
   yellowChangePct,
+  yellowFirstYear,
   yellowSeries,
 } from "./metrics.mjs";
 
 const colors = { yellow: "#cc8500", rideHail: "#644bc4" };
-const firstYear = 2011;
 const count = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
 const date = (p) => new Date(p.month + "-01T00:00Z");
 const monthName = (p) => d3.utcFormat("%B %Y")(date(p));
@@ -103,26 +103,26 @@ function prepare(annual, share) {
 function text(data) {
   const { citywide, lastYear, citywideShare, boroughShare } = data;
   const trips = (year) => citywide.find((p) => p.year === year)?.trips;
-  const declined = yellowChangePct(citywide, firstYear, lastPreCovidYear);
+  const declined = yellowChangePct(citywide, yellowFirstYear, lastPreCovidYear);
   const since = yellowChangePct(citywide, lastPreCovidYear, lastYear);
   const first = citywideShare[0];
   const latest = latestUsable(citywideShare);
   const direction = shareDirection(first, latest);
 
   el("lede").textContent =
-    `Yellow taxi trips ${declined < 0 ? "fell" : "rose"} ${Math.abs(declined).toFixed(0)}% from ${firstYear} ` +
+    `Yellow taxi trips ${declined < 0 ? "fell" : "rose"} ${Math.abs(declined).toFixed(0)}% from ${yellowFirstYear} ` +
     `to ${lastPreCovidYear}. Apps carried ${formatShare(first)} of the city’s taxi and ride-hail trips in ` +
     `${monthName(first)} and ${formatShare(latest)} in ${monthName(latest)}.`;
   el("totals").innerHTML =
-    `<div>Yellow taxi, ${firstYear}→${lastPreCovidYear}<strong>${formatChange(declined)}</strong></div>` +
+    `<div>Yellow taxi, ${yellowFirstYear}→${lastPreCovidYear}<strong>${formatChange(declined)}</strong></div>` +
     `<div>Ride-hail share, ${monthName(latest)}<strong>${formatShare(latest)}</strong></div>`;
 
   el("yellow-text").textContent =
-    `Yellow taxis made ${count(trips(firstYear))} trips in ${firstYear} and ${count(trips(lastPreCovidYear))} ` +
+    `Yellow taxis made ${count(trips(yellowFirstYear))} trips in ${yellowFirstYear} and ${count(trips(lastPreCovidYear))} ` +
     `in ${lastPreCovidYear}. In ${lastYear} they made ${count(trips(lastYear))}, ${formatChange(since)} ` +
     `from ${lastPreCovidYear}.`;
   el("yellow-finding").innerHTML =
-    `<strong>${firstYear}→${lastPreCovidYear}: ${formatChange(declined)}.</strong> ` +
+    `<strong>${yellowFirstYear}→${lastPreCovidYear}: ${formatChange(declined)}.</strong> ` +
     `Change after ${lastPreCovidYear} mixes in the pandemic, so we report it as counts only.`;
 
   const shareClaim = {
@@ -189,7 +189,7 @@ function render(data) {
     "borough-yellow",
     data.boroughYellow.map(({ name, series }) => ({
       series,
-      label: `${name} · ${formatChange(yellowChangePct(series, firstYear, lastPreCovidYear))}`,
+      label: `${name} · ${formatChange(yellowChangePct(series, yellowFirstYear, lastPreCovidYear))}`,
     })),
     (panel, size) => yellowLine(panel.series, size),
   );
@@ -212,7 +212,7 @@ async function init() {
   yellowTable(data);
   shareTable(share);
   el("coverage").textContent =
-    `Yellow taxi data from ${firstYear} through ${data.lastYear}, the last complete year. ` +
+    `Yellow taxi data from ${yellowFirstYear} through ${data.lastYear}, the last complete year. ` +
     `Ride-hail shares from ${monthName({ month: share.first_month })} through ` +
     `${monthName({ month: share.last_month })}.`;
   document.querySelector("article").hidden = false;

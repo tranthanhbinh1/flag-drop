@@ -1,7 +1,15 @@
-import { bandPoints, formatShare, linePoints } from "./ride-hail/metrics.mjs";
+import {
+  bandPoints,
+  formatChange as formatWholeChange,
+  formatShare,
+  lastPreCovidYear,
+  linePoints,
+  yellowChangePct,
+  yellowFirstYear,
+} from "./ride-hail/metrics.mjs";
 import { breakMonth, formatIndex, parity } from "./recovery/metrics.mjs";
 
-export { formatIndex, formatShare, parity };
+export { formatIndex, formatShare, formatWholeChange, parity };
 
 export function change(before, after) {
   return before > 0 && Number.isFinite(after) ? after / before - 1 : null;
@@ -63,4 +71,30 @@ const FINDINGS = {
 
 export function finding(card) {
   return FINDINGS[card.story]?.(card) ?? "";
+}
+
+export function yearlyTrips(rows, series) {
+  const years = new Map();
+  for (const r of rows) {
+    if (r.series !== series) continue;
+    const year = +r.month.slice(0, 4);
+    const sofar = years.get(year) ?? { trips: 0, months: 0 };
+    years.set(year, { trips: sofar.trips + r.trips, months: sofar.months + 1 });
+  }
+  return [...years]
+    .sort(([a], [b]) => a - b)
+    .map(([year, { trips, months }]) => ({ year, trips: months === 12 ? trips : null }));
+}
+
+export function yellowDecline(rows) {
+  const pct = yellowChangePct(yearlyTrips(rows, "yellow"), yellowFirstYear, lastPreCovidYear);
+  return { from: yellowFirstYear, to: lastPreCovidYear, pct };
+}
+
+export function appMultiple(rows) {
+  const yellow = yearlyTrips(rows, "yellow");
+  const year = yellow.findLast((p) => p.trips != null)?.year;
+  const apps = yearlyTrips(rows, "ride_hail").find((p) => p.year === year)?.trips;
+  const taxis = yellow.find((p) => p.year === year)?.trips;
+  return apps != null && taxis > 0 ? { year, multiple: apps / taxis } : null;
 }

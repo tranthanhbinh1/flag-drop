@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { formatChange as storyChange, yellowChangePct, yellowSeries } from "../site/ride-hail/metrics.mjs";
 import {
+  appMultiple,
   change,
   finding,
   formatChange,
@@ -9,6 +11,8 @@ import {
   monthName,
   recoveryThumbnail,
   shareThumbnail,
+  yearlyTrips,
+  yellowDecline,
 } from "../site/cards.mjs";
 
 const committed = JSON.parse(readFileSync("site/extracts/story_cards.json", "utf8")).rows;
@@ -86,4 +90,35 @@ test("the committed cards read as their stories' ledes", () => {
 
 test("an unknown story gets no finding rather than an error", () => {
   assert.equal(finding({ story: "explorer" }), "");
+});
+
+const extract = (name) => JSON.parse(readFileSync(`site/extracts/${name}`, "utf8")).rows;
+const months = (year, series, trips, count = 12) =>
+  Array.from({ length: count }, (_, i) => ({ month: `${year}-${String(i + 1).padStart(2, "0")}`, series, trips }));
+
+test("yearlyTrips publishes complete years only", () => {
+  const rows = [...months(2024, "yellow", 10), ...months(2025, "yellow", 10, 9), ...months(2024, "green", 99)];
+  assert.deepEqual(yearlyTrips(rows, "yellow"), [
+    { year: 2024, trips: 120 },
+    { year: 2025, trips: null },
+  ]);
+});
+
+test("the home yellow stat is story 2's 2011 to 2019 change", () => {
+  const home = yellowDecline(extract("monthly_trips.json"));
+  const story = yellowChangePct(yellowSeries(extract("ride_hail_yellow_annual.json"), "citywide"), 2011, 2019);
+  assert.deepEqual([home.from, home.to], [2011, 2019]);
+  assert.equal(storyChange(home.pct), storyChange(story));
+  assert.equal(storyChange(home.pct), "−52%");
+});
+
+test("appMultiple compares the last complete yellow year", () => {
+  const rows = [
+    ...months(2024, "yellow", 10),
+    ...months(2024, "ride_hail", 25),
+    ...months(2025, "yellow", 10, 3),
+    ...months(2025, "ride_hail", 30, 3),
+  ];
+  assert.deepEqual(appMultiple(rows), { year: 2024, multiple: 2.5 });
+  assert.equal(appMultiple(months(2024, "yellow", 10)), null);
 });

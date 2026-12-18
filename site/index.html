@@ -14,7 +14,7 @@
     --muted: #5d5f66;
     --rule: #e6e3dc;
     --yellow: #c98a00;
-    --green: #2f8f4e;
+    --green: #00856e;
     --ride-hail: #5b4bc4;
     --accent: #c98a00;
     color-scheme: light;
@@ -26,16 +26,16 @@
       --text: #ececef;
       --muted: #a3a5ad;
       --rule: #2c2e34;
-      --yellow: #f2b632;
-      --green: #5fc77e;
-      --ride-hail: #9d90ff;
+      --yellow: #cc901c;
+      --green: #2bb39a;
+      --ride-hail: #8f80f5;
       --accent: #f2b632;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
     --bg: #121316; --surface: #1a1b1f; --text: #ececef; --muted: #a3a5ad; --rule: #2c2e34;
-    --yellow: #f2b632; --green: #5fc77e; --ride-hail: #9d90ff; --accent: #f2b632; color-scheme: dark;
+    --yellow: #cc901c; --green: #2bb39a; --ride-hail: #8f80f5; --accent: #f2b632; color-scheme: dark;
   }
 
   * { box-sizing: border-box; }
@@ -161,11 +161,10 @@
 </main>
 
 <script type="module">
-  import { finding, recoveryThumbnail, shareThumbnail } from "./cards.mjs";
+  import { appMultiple, finding, formatWholeChange, recoveryThumbnail, shareThumbnail, yellowDecline } from "./cards.mjs";
 
   const SERIES = { yellow: "Yellow taxi", green: "Green taxi", ride_hail: "Uber, Lyft and other apps" };
   const fmtInt = d3.format(",");
-  const fmtPct = d3.format(".0%");
 
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -180,23 +179,7 @@
   }
 
   function summarize(rows) {
-    const byYear = d3.rollup(rows, v => ({ trips: d3.sum(v, d => d.trips), months: new Set(v.map(d => d.month)).size }),
-      d => d.series, d => d.month.slice(0, 4));
-    const fullYears = s => [...byYear.get(s)].filter(([, v]) => v.months === 12).sort(([a], [b]) => a.localeCompare(b));
-
-    const yellowYears = fullYears("yellow");
-    const [peakYear, peak] = yellowYears.reduce((best, cur) => (cur[1].trips > best[1].trips ? cur : best));
-    const [lastYear, last] = yellowYears[yellowYears.length - 1];
-    const lastApps = byYear.get("ride_hail").get(lastYear);
-
-    const at = (month, series) => rows.find(d => d.month === month && d.series === series)?.trips;
-    return {
-      total: d3.sum(rows, d => d.trips),
-      peakYear, lastYear,
-      yellowChange: last.trips / peak.trips - 1,
-      appMultiple: lastApps && lastApps.months === 12 ? lastApps.trips / last.trips : null,
-      covidDrop: at("2020-04", "yellow") / at("2020-02", "yellow") - 1,
-    };
+    return { total: d3.sum(rows, d => d.trips), decline: yellowDecline(rows), apps: appMultiple(rows) };
   }
 
   function renderText(data, s) {
@@ -206,9 +189,8 @@
 
     const stats = [
       [humanCount(s.total), "trips analysed"],
-      [fmtPct(s.yellowChange).replace("-", "−"), `yellow taxi trips, ${s.peakYear} to ${s.lastYear}`],
-      s.appMultiple && [`${s.appMultiple.toFixed(1)}×`, `as many app trips as yellow taxi trips in ${s.lastYear}`],
-      [fmtPct(s.covidDrop).replace("-", "−"), "yellow taxi trips, February to April 2020"],
+      [formatWholeChange(s.decline.pct), `yellow taxi trips, ${s.decline.from} to ${s.decline.to}`],
+      s.apps && [`${s.apps.multiple.toFixed(1)}×`, `as many app trips as yellow taxi trips in ${s.apps.year}`],
     ].filter(Boolean);
     document.getElementById("stats").innerHTML = stats
       .map(([v, l]) => `<div class="stat"><div class="value">${v}</div><div class="label">${l}</div></div>`)
