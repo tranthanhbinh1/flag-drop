@@ -5,7 +5,7 @@ export DAGSTER_HOME ?= $(HOME)/.dagster/flag-drop
 COMPOSE := docker compose -f deploy/docker-compose.yaml --env-file .env
 
 .DEFAULT_GOAL := help
-.PHONY: help dev defs dagster-home pools dbt site-extracts site-zones site ride-hail-check test test-site lint check up down logs
+.PHONY: help dev defs dagster-home pools dbt site-extracts site-dbt-docs site-zones site ride-hail-check test test-site lint check up down logs
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -36,8 +36,12 @@ defs: ## Check that the Dagster definitions load (parses dbt first: gold assets 
 dbt: ## Run dbt in etl/dbt with the repo .env, e.g. make dbt ARGS="build -s staging"
 	cd etl/dbt && uv run --frozen --env-file ../../.env dbt $(ARGS) --profiles-dir .
 
-site-extracts: ## Export site extracts from Gold to site/extracts/ (commit the result); ARGS="name.json ..." for some
+site-extracts: ## Export site extracts from Gold to site/extracts/ and, with no ARGS, the dbt docs (commit the result); ARGS="name.json ..." for some
 	uv run --frozen --env-file .env python -m flag_drop.site_data $(ARGS)
+	$(if $(ARGS),,$(MAKE) site-dbt-docs)
+
+site-dbt-docs: ## Export the dbt docs to site/dbt/index.html, refusing if a local path, the MinIO endpoint or a secret is left in them
+	uv run --frozen --env-file .env python -m flag_drop.site_dbt_docs
 
 ride-hail-check: ## Compare the M4.1c ride-hail measurements from Gold with the M4.1a notebook tables
 	uv run --frozen --env-file .env python -m flag_drop.ride_hail
@@ -51,8 +55,8 @@ site: ## Preview the static site on http://localhost:8080
 test: ## Run pytest
 	uv run --frozen pytest -q
 
-test-site: ## Run the story and home card calculation tests (Node's built-in runner, no dependencies)
-	node --test tests/congestion.test.mjs tests/ride_hail.test.mjs tests/recovery.test.mjs tests/cards.test.mjs
+test-site: ## Run the page calculation tests (Node's built-in runner, no dependencies)
+	node --test tests/congestion.test.mjs tests/ride_hail.test.mjs tests/recovery.test.mjs tests/cards.test.mjs tests/how_its_built.test.mjs
 
 lint: ## Run all pre-commit hooks (ruff, pyrefly, ...) on every file
 	uv run --frozen pre-commit run --all-files

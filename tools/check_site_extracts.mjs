@@ -9,6 +9,7 @@ const EXTRACTS = [
   "site/extracts/congestion_hourly.json",
   "site/extracts/congestion_zones.json",
   "site/extracts/story_cards.json",
+  "site/extracts/data_quality_monthly.json",
 ];
 const ZONES = "site/extracts/taxi_zones.geojson";
 
@@ -29,6 +30,15 @@ try {
   console.log(`ok  ${ZONES}: ${zones.features.length} zones`);
 } catch (err) {
   console.error(`ERR ${ZONES}: ${err.message}. Run \`make site-zones\` and commit the result.`);
+  failed = true;
+}
+const DBT_DOCS = "site/dbt/index.html";
+try {
+  const html = readFileSync(DBT_DOCS, "utf8");
+  if (!html.includes("<html")) throw new Error("not an HTML page");
+  console.log(`ok  ${DBT_DOCS}: ${(html.length / 1e6).toFixed(1)} MB`);
+} catch (err) {
+  console.error(`ERR ${DBT_DOCS}: ${err.message}. Run \`make site-dbt-docs\` and commit the result.`);
   failed = true;
 }
 process.exit(failed ? 1 : 0);

@@ -1,0 +1,120 @@
+.pipeline {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: stage;
+}
+.pipeline li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #c7c9c7;
+  border-top: 4px solid #ffbc15;
+}
+.pipeline li + li::before {
+  content: "→";
+  position: absolute;
+  left: -13px;
+  top: 18px;
+  font-weight: 700;
+  color: #405064;
+}
+.pipeline .layer {
+  font: bold 12px/1.4 monospace;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: #405064;
+}
+.pipeline strong {
+  font-size: 17px;
+}
+.pipeline p {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.pipeline small {
+  margin-top: 4px;
+}
+.orchestration {
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  max-width: none;
+  border: 1px dashed #405064;
+}
+.why {
+  margin-top: 36px;
+}
+.layers th {
+  vertical-align: top;
+}
+.layers td {
+  text-align: left;
+  vertical-align: top;
+  padding-left: 14px;
+}
+.layers td:nth-child(2) {
+  text-align: right;
+  font-weight: 650;
+}
+.checks {
+  margin-top: 40px;
+}
+.checks ul {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+  color: #405064;
+}
+.checks li + li {
+  margin-top: 10px;
+}
+.checks strong {
+  color: #182536;
+}
+#quality-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+  margin-top: 12px;
+}
+.multiples h3 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+.sizes {
+  margin-top: 32px;
+}
+#running footer {
+  grid-column: 1 / -1;
+}
+@media (max-width: 900px) {
+  .pipeline {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+  .pipeline li + li::before {
+    content: "↓";
+    left: 16px;
+    top: -27px;
+  }
+  .spread {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 540px) {
+  #quality-charts {
+    grid-template-columns: 1fr;
+  }
+}
+#running td {
+  white-space: nowrap;
+  padding-left: 10px;
+}

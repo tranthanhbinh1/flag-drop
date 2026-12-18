@@ -320,6 +320,56 @@ def recovery_monthly(con: duckdb.DuckDBPyConnection) -> dict:
     )
 
 
+def data_quality_monthly(con: duckdb.DuckDBPyConnection) -> dict:
+    """Rows and Silver quality flags per TLC file month and service, for the "How this is built" page.
+
+    Trip flags remove a row from every count; field flags only keep it out of that field's metrics. A flag is
+    null where the service never records the field. Passenger counts split missing from out of range (plan §5).
+    Valid trips are reconciled to fct_trips_daily_zone per month and service before writing.
+    """
+    columns, rows = _query(
+        con,
+        """
+        select
+            strftime(ds_partition_date, '%Y-%m') as month,
+            service,
+            rows,
+            valid_trips,
+            non_positive_duration_trips as non_positive_duration,
+            non_positive_fare_trips as non_positive_fare,
+            out_of_period_trips as out_of_period,
+            passenger_count_missing_trips as passenger_count_missing,
+            passenger_count_invalid_trips - passenger_count_missing_trips as passenger_count_out_of_range,
+            fare_unrecorded_trips as fare_unrecorded,
+            distance_invalid_trips as distance_invalid
+        from gold.fct_trip_quality_monthly
+        order by month, service
+        """,
+        {},
+    )
+    out_of_range = columns.index("passenger_count_out_of_range")
+    if any(row[out_of_range] is not None and row[out_of_range] < 0 for row in rows):
+        raise ValueError("passenger_count_invalid_trips is below passenger_count_missing_trips: the flags changed")
+    daily = {
+        (month, service): trips
+        for month, service, trips in con.execute(
+            """
+            select strftime(pickup_month, '%Y-%m'), service, sum(trips)
+            from gold.fct_trips_daily_zone
+            group by all
+            """
+        ).fetchall()
+    }
+    quality = {(row[0], row[1]): row[3] for row in rows}
+    unreconciled = sorted(
+        f"{m} {s}" for m, s in quality.keys() | daily.keys() if quality.get((m, s)) != daily.get((m, s))
+    )
+    if unreconciled:
+        raise ValueError(f"valid trips differ from fct_trips_daily_zone in {', '.join(unreconciled)}")
+    first, last = (rows[0][0], rows[-1][0]) if rows else ("", "")
+    return _payload("fct_trip_quality_monthly", first, last, columns, rows)
+
+
 TOLL_START = "2025-01-05"
 CARD_SERVICES = {"congestion": ("yellow", "fhvhv"), "recovery": ("ride_hail", "yellow")}
 
@@ -419,6 +469,7 @@ EXTRACTS = {
     "congestion_hourly.json": congestion_hourly,
     "congestion_zones.json": congestion_zones,
     "story_cards.json": story_cards,
+    "data_quality_monthly.json": data_quality_monthly,
 }
 
 
