@@ -8,6 +8,7 @@ const EXTRACTS = [
   "site/extracts/congestion_monthly.json",
   "site/extracts/congestion_hourly.json",
   "site/extracts/congestion_zones.json",
+  "site/extracts/story_cards.json",
 ];
 const ZONES = "site/extracts/taxi_zones.geojson";
 

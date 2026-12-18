@@ -320,6 +320,89 @@ def recovery_monthly(con: duckdb.DuckDBPyConnection) -> dict:
     )
 
 
+TOLL_START = "2025-01-05"
+CARD_SERVICES = {"congestion": ("yellow", "fhvhv"), "recovery": ("ride_hail", "yellow")}
+
+
+def congestion_card(monthly: dict) -> dict:
+    """Story 1: inbound trips per service, BEFORE_YEAR vs AFTER_YEAR, as `annual().inbound` sums them on the page."""
+    inbound = [r for r in monthly["rows"] if r["flow"] == "into"]
+
+    def trips(service: str, year: int) -> int:
+        return sum(r["trips"] for r in inbound if r["service"] == service and int(r["month"][:4]) == year)
+
+    return {
+        "story": "congestion",
+        "before_year": BEFORE_YEAR,
+        "after_year": AFTER_YEAR,
+        "toll_start": TOLL_START,
+        "inbound": {
+            s: {"before": trips(s, BEFORE_YEAR), "after": trips(s, AFTER_YEAR)} for s in CARD_SERVICES["congestion"]
+        },
+        "thumbnail": [{"month": r["month"], "trips": r["trips"]} for r in inbound if r["service"] == "yellow"],
+    }
+
+
+def ride_hail_card(share: dict) -> dict:
+    """Story 2: the citywide share in its first month and its latest usable month, as the lede reads them."""
+    points = [
+        {
+            "month": r["month"],
+            "low": r["share_low_pct"] if r["usable"] else None,
+            "high": r["share_high_pct"] if r["usable"] else None,
+        }
+        for r in share["rows"]
+        if r["geography"] == CITYWIDE
+    ]
+    latest = next((p for p in reversed(points) if p["low"] is not None), None)
+    if latest is None:
+        raise ValueError("ride_hail_share_monthly has no usable citywide month")
+    return {"story": "ride_hail", "first": points[0], "latest": latest, "thumbnail": points}
+
+
+def recovery_card(recovery: dict) -> dict:
+    """Story 3: the latest published citywide index per service; the thumbnail keeps `series_break` for the gap."""
+    citywide = [r for r in recovery["rows"] if r["geography"] == CITYWIDE and r["service"] in CARD_SERVICES["recovery"]]
+    points = [
+        {
+            "month": r["month"],
+            "service": r["service"],
+            "index": r["index"] if r["usable"] else None,
+            "series_break": r["series_break"],
+        }
+        for r in citywide
+    ]
+    latest = {}
+    for service in CARD_SERVICES["recovery"]:
+        published = [p for p in points if p["service"] == service and p["index"] is not None]
+        if not published:
+            raise ValueError(f"recovery_monthly has no published citywide {service} index")
+        latest[service] = {"month": published[-1]["month"], "index": published[-1]["index"]}
+    return {"story": "recovery", "latest": latest, "thumbnail": points}
+
+
+CARD_INPUTS = {
+    "congestion_monthly.json": congestion_card,
+    "ride_hail_share_monthly.json": ride_hail_card,
+    "recovery_monthly.json": recovery_card,
+}
+
+
+def cards_from_extracts(extracts: dict[str, dict]) -> dict:
+    """The home page's story cards, in story order, from the story extracts' payloads (never from new SQL)."""
+    inputs = [extracts[name] for name in CARD_INPUTS]
+    return {
+        "source": "Flag Drop story extracts (" + ", ".join(CARD_INPUTS) + ")",
+        "first_month": min(p["first_month"] for p in inputs),
+        "last_month": max(p["last_month"] for p in inputs),
+        "rows": [build(extracts[name]) for name, build in CARD_INPUTS.items()],
+    }
+
+
+def story_cards(con: duckdb.DuckDBPyConnection) -> dict:
+    return cards_from_extracts({name: EXTRACTS[name](con) for name in CARD_INPUTS})
+
+
 EXTRACTS = {
     "monthly_trips.json": monthly_trips,
     "ride_hail_yellow_annual.json": ride_hail_yellow_annual,
@@ -328,6 +411,7 @@ EXTRACTS = {
     "congestion_monthly.json": congestion_monthly,
     "congestion_hourly.json": congestion_hourly,
     "congestion_zones.json": congestion_zones,
+    "story_cards.json": story_cards,
 }
 
 
