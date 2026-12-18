@@ -1,7 +1,7 @@
 # Flag Drop — Project Plan
 
 > **Flag Drop: 15 years of NYC trips, in data.** Successor to the `lakehouse` (Spark/Iceberg/Airflow) thesis project.
-> Status: **M1 done 2026-12-03** (live at the Worker's workers.dev URL); M2 in progress, see §11.
+> Status: **M4 done 2026-12-18: v1 live** at https://flag-drop.tranngocthanhbinh01.workers.dev/; M5 (data explorer) next, see §11.
 > Written 2026-11-23; stack revised 2026-11-23 (see §14).
 
 ## 1. Goal
@@ -494,7 +494,7 @@ CREATE DATABASE dagster OWNER dagster;
 | M1 | Thin slice | `raw_<dataset>` assets top up all datasets to the latest 2026 month (§2 TODO); yellow + fhvhv 2024–2025: raw → Silver (Polars, Delta) → dbt → `fct_trips_daily_zone` via Dagster partitions; tests pass; parallel Silver writes and `delta_scan` partition pruning verified | Done 2026-12-03, past scope: yellow and fhvhv over their full history (2009-01 and 2019-02 to 2026-09), Gold reconciled against Silver, placeholder page live on Workers |
 | M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | Done 2026-12-07, see below |
 | M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | Done 2026-12-13 (ADR 0001; story live at `/congestion/`) |
-| M4 | v1 launch | Stories 2 (trimmed 2026-12-17) and 3 + "How this is built" page + public dbt docs; README with screenshots | Planned 2026-12-15, revised 2026-12-17, see below |
+| M4 | v1 launch | Stories 2 (trimmed 2026-12-17) and 3 + "How this is built" page + public dbt docs; README with screenshots | Done 2026-12-18 (PRs #9, #11, #12, #13), see below |
 | M5 | Data explorer | Static self-service explorer over published Gold extracts; per-cell coverage flags; unsupported slices disabled or shown as ranges; frontend ADR 0002; no backend | Outlined 2026-12-17, see below |
 | M6 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story | |
 
@@ -1275,6 +1275,11 @@ Progress 2026-12-18:
 - Step 4: README rewritten. Findings are described without figures that move with a data refresh; the
   screenshots carry the numbers as of their capture. The "Why I built this" section is in the owner's
   words. Every claim checked against the code and CI; all links return 200.
+- Released: CI on `develop` ran all 39 Node tests (previously the congestion file only). Merged in PR #13
+  (`7182bf8`, from `e267aa4`); CI on `main` passed. Production: all 31 site files return 200 and are
+  byte-identical to `main` on two passes several minutes apart; home and How-it's-built checks pass at
+  320/375/768/1200 px in light and dark; the three stories pass at the same widths and schemes (charts drawn,
+  no overflow, no console errors, no load-failure message). The README renders on GitHub with its screenshots.
 
 | Step | Status |
 |---|---|
@@ -1287,7 +1292,7 @@ Progress 2026-12-18:
 | M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
 | M4.5 Home story index | Done 2026-12-18. Live in production (PR #9). |
 | M4.6 How it's built, dbt docs | Done 2026-12-18. Live in production (PR #11). |
-| M4.7 Release | To do |
+| M4.7 Release | Done 2026-12-18. Live in production (PR #13). |
 
 ### M5 plan: data explorer (outlined 2026-12-17)
 
