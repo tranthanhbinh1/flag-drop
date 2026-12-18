@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>How this is built · Flag Drop</title>
+    <meta
+      name="description"
+      content="How Flag Drop turns 4.4 billion public taxi and ride-hail records into a static site: pipeline, lineage, data quality and costs."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath fill='%23ffbc15' d='M2 3h23l-5 7 5 7H5v12H2z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="../shared/story.css" />
+    <link rel="stylesheet" href="story.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/dist/plot.umd.min.js"></script>
+    <script type="module" src="story.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/" class="brand"
+        ><svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true">
+          <path d="M2 3h23l-5 7 5 7H2" fill="#ffbc15" />
+          <path d="M2 1v28" stroke="currentColor" stroke-width="3" /></svg
+        >Flag Drop</a
+      >
+      <nav><a href="/dbt/">dbt docs</a><a href="https://github.com/tranthanhbinh1/flag-drop">Source</a></nav>
+    </header>
+    <main>
+      <article>
+        <div class="hero">
+          <div>
+            <div class="tag">Flag Drop &nbsp; / &nbsp; How this is built</div>
+            <h1>How this<br />is built</h1>
+            <p class="intro">
+              Flag Drop rebuilds every trip in New York’s public taxi and ride-hail records, from the city’s
+              monthly files to the charts on this site. It runs on one home server and costs nothing a month to
+              publish.
+            </p>
+            <div id="totals">
+              <div><strong id="total-records">—</strong>trip records</div>
+              <div><strong id="total-files">—</strong>monthly files</div>
+              <div><strong>$0</strong>a month to run</div>
+            </div>
+          </div>
+        </div>
+
+        <nav class="chapters" aria-label="Page sections">
+          <a href="#pipeline">Pipeline</a><a href="#lineage">Lineage</a><a href="#quality">Data quality</a>
+          <a href="#running">Running it</a>
+        </nav>
+
+        <section id="pipeline">
+          <div class="tag">01 / Pipeline</div>
+          <h2>From raw files to a static page</h2>
+          <p>
+            Each layer has one engine. Polars turns each raw file into a clean table, dbt and DuckDB sum the trips
+            into small tables, and the site reads JSON files exported from them.
+          </p>
+          <ol class="pipeline">
+            <li>
+              <span class="layer">Bronze</span>
+              <strong>Raw files</strong>
+              <p>The city’s monthly Parquet files, stored as published and never rewritten.</p>
+              <small>MinIO · 81.9 GB · 598 files</small>
+            </li>
+            <li>
+              <span class="layer">Silver</span>
+              <strong>Clean trips</strong>
+              <p>One table per service. Each raw file becomes one partition, with one schema and quality flags.</p>
+              <small>Polars → Delta Lake on MinIO · 96.6 GB</small>
+            </li>
+            <li>
+              <span class="layer">Gold</span>
+              <strong>Aggregates</strong>
+              <p>dbt models join trips to taxi zones and sum them by day, hour and zone.</p>
+              <small>dbt + DuckDB → Parquet on MinIO · 132 MB</small>
+            </li>
+            <li>
+              <span class="layer">Extracts</span>
+              <strong>Site data</strong>
+              <p>Small JSON files exported from Gold, checked against it, and committed with the site.</p>
+              <small>JSON in Git · under 1 MB</small>
+            </li>
+            <li>
+              <span class="layer">Website</span>
+              <strong>This site</strong>
+              <p>Plain HTML and Observable Plot, served as static files.</p>
+              <small>Cloudflare Workers · no backend</small>
+            </li>
+          </ol>
+          <p class="orchestration">
+            <strong>Dagster</strong> runs all of it, with one partition per service and month: a single month can
+            be rebuilt on its own, and a backfill runs many months in parallel.
+          </p>
+          <div class="spread why">
+            <div><h3>Why two engines</h3></div>
+            <div>
+              <p>
+                Fifteen years of files change format many times: columns are renamed, retyped, added and dropped.
+                Bringing each file to one schema is easiest as tested Python, so Polars owns Bronze to Silver.
+                Joins and sums are easiest as SQL, so dbt owns Gold.
+              </p>
+              <p>
+                Silver is Delta Lake because each monthly partition is overwritten atomically, so several months
+                can be written at the same time. A single DuckDB file allows only one writer, which would have queued every
+                month of the ride-hail backfill behind the last. DuckDB only computes Gold, which stays small.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section id="lineage" class="spread">
+          <div>
+            <div class="tag">02 / Lineage</div>
+            <h2>One graph, from file to chart</h2>
+            <p>
+              Dagster treats every step as an asset: each raw file, each Silver partition and each dbt model. The
+              dbt sources point at the Silver assets, so the whole path from a raw file to a mart is one lineage
+              graph, and dbt’s tests run as checks on those assets.
+            </p>
+            <p><a href="/dbt/">Explore the dbt docs</a>, or open the <a href="/dbt/#!/model/model.flag_drop.fct_trips_daily_zone">trips-by-zone model</a> and its lineage graph.</p>
+          </div>
+          <div>
+            <h3>dbt project</h3>
+            <table class="layers">
+              <tbody>
+                <tr>
+                  <th scope="row">Sources</th>
+                  <td>4</td>
+                  <td>The Silver tables: yellow and green taxis, ride-hail apps and other for-hire bases.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Staging</th>
+                  <td>5</td>
+                  <td>A thin view over each Silver table, plus the taxi zones.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Intermediate</th>
+                  <td>1</td>
+                  <td>Every service in one trip-level shape, joined to zones and the congestion zone. Never stored.</td>
+                </tr>
+                <tr>
+                  <th scope="row">Marts</th>
+                  <td>5</td>
+                  <td>
+                    Parquet tables: trips by day and zone, trips by hour and congestion area, two for pre-2019 app
+                    trips, and data quality by file.
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Seeds</th>
+                  <td>3</td>
+                  <td>Taxi zones, the congestion relief zone and the for-hire base classification.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="quality">
+          <div class="tag">03 / Data quality</div>
+          <h2>What gets thrown out</h2>
+          <div class="spread">
+            <div>
+              <p>
+                Silver keeps every raw record and flags its problems. Three flags remove a record from every count:
+                a zero or negative duration, a zero or negative fare, or a pickup outside the month of its file.
+                The other flags only keep a trip out of the figures that use that field, such as miles or
+                passengers.
+              </p>
+              <p class="finding" id="quality-finding"></p>
+              <p>
+                Yellow taxis’ share rose in 2025 because a vendor that began reporting in December 2024 records
+                every trip with the same pickup and dropoff time. All of its trips, about 50,000 a month or 1.3% of
+                yellow records, are removed. Zero or negative fares also rose from 2021 to 2025 and fell in 2026; we
+                haven’t traced why.
+              </p>
+            </div>
+            <div>
+              <h3>Share of records removed, by year</h3>
+              <div id="quality-charts" class="multiples" role="img" aria-label="Small multiples: share of records removed each year, one panel per service, on a shared scale"></div>
+              <small id="quality-status" role="status"></small>
+              <details>
+                <summary>Show the reasons, by service</summary>
+                <div id="quality-table" class="numbers"></div>
+                <small>
+                  Shares of each service’s records. A record can carry more than one flag, so the reasons add up to
+                  more than the share removed. n/a: the service doesn’t record that field.
+                </small>
+              </details>
+            </div>
+          </div>
+          <div class="spread checks">
+            <div>
+              <h3>Checks on every run</h3>
+              <p>
+                A rising flag rate can mean the city stopped recording a field, not that trips got worse: missing
+                passenger counts grew with Flex Fare, yellow taxi trips booked in an app, which never record one.
+              </p>
+            </div>
+            <ul>
+              <li>
+                <strong>Schema.</strong> Each raw file is cast to a fixed Silver schema, so a column the city
+                renames or retypes stops the run instead of slipping through.
+              </li>
+              <li>
+                <strong>Each Silver month.</strong> Every raw column lands in Silver, at most 5% of records are
+                flagged, and the record count is between half and 1.75 times the previous month’s.
+              </li>
+              <li><strong>Weekly.</strong> Each service’s newest month is at most two months old.</li>
+              <li>
+                <strong>dbt.</strong> 55 tests: not-null, accepted values, unique keys and zone relationships, plus
+                nine SQL tests that check each mart’s grain and reconcile Gold totals with Silver.
+              </li>
+              <li>
+                <strong>Site data.</strong> Each extract is reconciled with Gold before it is written, and the
+                numbers on every page are covered by automated tests.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section id="running" class="spread">
+          <div>
+            <div class="tag">04 / Running it</div>
+            <h2>What it takes to run</h2>
+            <p>
+              Everything runs in Docker Compose on one home server with 62 GB of memory: MinIO for storage, Dagster
+              with Postgres for orchestration, and DuckDB for Gold. The site is static files on Cloudflare Workers,
+              with no database or server code.
+            </p>
+            <p class="finding">
+              <strong>Running cost: $0 a month.</strong> The site is on Cloudflare’s free tier at a workers.dev
+              address, and the data is public. The home server was already running, so we don’t put a figure on its
+              electricity.
+            </p>
+          </div>
+          <div>
+            <h3>Rebuilding from scratch</h3>
+            <table>
+              <thead>
+                <tr><th scope="col">Step</th><th scope="col">Records</th><th scope="col">Time</th></tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Download all raw files</th><td>598 files</td><td>16 min</td></tr>
+                <tr><th scope="row">Silver: yellow taxis and ride-hail apps</th><td>3.53 billion</td><td>19 min</td></tr>
+                <tr><th scope="row">Silver: green taxis</th><td>84.5 million</td><td>7 min</td></tr>
+                <tr><th scope="row">Silver: other for-hire bases</th><td>812 million</td><td>7 min</td></tr>
+                <tr><th scope="row">Gold: trips by day and zone</th><td>all months</td><td>2 min</td></tr>
+              </tbody>
+            </table>
+            <small>
+              Measured on 7 December 2026, running four months at a time (two for ride-hail, which needs about 15 GB
+              of memory per month). The full Silver history rebuilds in about 35 minutes.
+            </small>
+            <h3 class="sizes">Storage</h3>
+            <table>
+              <tbody>
+                <tr><th scope="row">Bronze: raw files</th><td>81.9 GB</td></tr>
+                <tr><th scope="row">Silver: Delta tables</th><td>96.6 GB</td></tr>
+                <tr><th scope="row">Gold: Parquet marts</th><td>132 MB</td></tr>
+                <tr><th scope="row">Site extracts</th><td>under 1 MB</td></tr>
+              </tbody>
+            </table>
+            <small>Silver is 18% larger than Bronze because it adds the quality flags and lineage columns.</small>
+          </div>
+          <footer>
+            <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC TLC trip records ↗</a>
+            · <a href="/congestion/">Congestion pricing, one year on</a> · <a href="/ride-hail/">The rise of ride-hail</a>
+            · <a href="/recovery/">COVID and recovery</a> · <a href="/">Back to Flag Drop</a>
+          </footer>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>

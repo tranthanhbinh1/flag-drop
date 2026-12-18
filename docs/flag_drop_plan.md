@@ -1142,6 +1142,12 @@ Progress (2026-12-18):
   their links and draw nothing, and the stats, chart and lede load. Branch preview at
   https://develop-flag-drop.tranngocthanhbinh01.workers.dev/: every changed file byte-identical to `d3125d1`
   and the same checks pass; story 2's lede unchanged.
+- Released: merged to `main` in PR #9 (`5f9edd2`). Production verified at
+  https://flag-drop.tranngocthanhbinh01.workers.dev/: all 25 files under `site/` return 200 and are
+  byte-identical to `main`; the step 5 Chrome checks pass unchanged (both modes, four widths, keyboard,
+  `story_cards.json` missing); the cards read +16.8%/−3.8%, 10.3%–16.1% to 84.5%, and 3% (April 2020) to
+  105/58 (September 2026); the stats read 4.41 billion, −52% (2011 to 2019) and 5.2× (2025); `/congestion/`,
+  `/ride-hail/` and `/recovery/` render their charts, and story 2's lede is unchanged.
 
 **M4.6 "How this is built" and public dbt docs.**
 - Page: architecture, lineage, data quality results and costs (§3).
@@ -1149,6 +1155,65 @@ Progress (2026-12-18):
   (`target/` is gitignored and Workers Builds can't reach the homelab).
 - Before committing, scan the files for hostnames, MinIO endpoints, local paths and `.env` values.
 - Refreshed with each extracts regeneration; the build check fails if `site/dbt/index.html` is missing.
+
+Plan (2026-12-18). Trial `dbt docs generate --static` (dbt 1.12.7): one self-contained `static_index.html`,
+2.7 MB, manifest and catalog embedded. Its scan found `root_path: /home/tb24/...` three times (seeds) and
+`s3://flag-drop/silver/...` in the staging models' compiled SQL (a bucket name, no endpoint). No endpoint,
+IP, password or secret key. The only `.env` matches were the access key ID (`flag-drop`, the bucket name)
+and common words. `fct_trip_quality_monthly` reconciles to `fct_trips_daily_zone`: `valid_trips` equals
+trips in all 598 service-months.
+
+Decisions (2026-12-18): costs state the marginal cost only ($0 a month: Workers free tier, workers.dev, no
+R2; the homelab was already owned, so no electricity figure). Data quality shows flag rates from a new
+extract plus a list of the checks; no test-run results (dbt test rescans billions of rows, and asset-check
+results live in Dagster's Postgres).
+
+1. `make site-dbt-docs` (`flag_drop/site_dbt_docs.py`): `dbt docs generate --static` into a temporary
+   target, replace the absolute project path, then refuse to write if the home directory, the MinIO
+   endpoint host or any secret `.env` value is still in the file. Writes `site/dbt/index.html`. pytest on
+   the clean-up and the refusal. `check_site_extracts.mjs` fails without `site/dbt/index.html`.
+   `make site-extracts` (all extracts) rebuilds the docs too, so they refresh together.
+2. `data_quality_monthly.json` from `fct_trip_quality_monthly`: file month × service, rows, valid trips,
+   and each flag's count. Trip flags (non-positive duration or fare, out of period) remove a trip; field
+   flags (passenger count missing or invalid, fare unrecorded, distance invalid) only keep it out of that
+   field's metrics, and missing passenger counts stay apart from invalid ones (§5). Reconciled to
+   `fct_trips_daily_zone` before writing; registered in `EXTRACTS` and the build check.
+3. Page `/how-its-built/`: architecture (an inline SVG of §4's layers), lineage (Dagster assets and dbt
+   models, linking to the dbt docs' graph), data quality (share of rows removed per service and year, a
+   table of reasons, the checks and what each guards), backfill runtimes and sizes from M2, and costs.
+   Shared story CSS; numbers from the extract, prose in the HTML. Node tests for its calculations.
+4. Links: home notes and each story's footer link to the page; the page links to `/dbt/`.
+5. Checks and release, as M4.5: node tests and pytest, Chrome at 320/375/768/1200 px in light and dark,
+   keyboard, the page with its extract missing, the leak scan on the committed docs, branch preview, then
+   production verified and recorded here.
+
+Progress (2026-12-18, uncommitted):
+- Step 1: `make site-dbt-docs` writes `site/dbt/index.html` (2.7 MB) with `root_path` made relative; it refuses
+  to write while the home directory, the endpoint's host:port, `MINIO_SECRET_KEY`, `DAGSTER_PG_PASSWORD` or
+  `RAW_DATA_DIR` is in the file (a bare "localhost" is in the docs' own JavaScript, hence host:port).
+  `site/dbt/` is excluded from the whitespace, end-of-file and large-file hooks; `detect-private-key` still
+  scans it. Each regeneration is a fresh 2.7 MB diff (dbt stamps a time and run id).
+- Step 2: `data_quality_monthly.json`, 598 rows, 153 KB, reconciled to `fct_trips_daily_zone`. The yellow
+  passenger-count flag counts missing values as invalid, so the extract publishes missing and out-of-range
+  apart, and refuses to export if invalid is ever below missing.
+- Step 3: `/how-its-built/` with pipeline, lineage, data quality (one panel per service on a shared scale:
+  no fourth colour passed the validator beside the story palette), checks, runtimes, sizes and cost. dbt
+  facts from the manifest: 55 tests, 11 models, 3 seeds, 4 sources, **no enforced contracts** (§4 and §7
+  mention contracts; the page doesn't claim them).
+- Step 4: home notes and all three story footers link to the page; the home notes also link `/dbt/`.
+- Step 5 local: 39 Node and 415 pytest tests; Chrome at 320/375/768/1200 px in light and dark on the page
+  and the home page with no overflow or console errors; Tab reaches the chapter links in order; with the
+  extract missing the page keeps its prose and says the figures couldn't load.
+
+**Yellow vendor 7 records zero durations (found 2026-12-18 while building the data-quality section).** Vendor 7
+first appears in the 2024-12 file (230 trips), grows to 50–67k trips a month by mid-2025, and every one of its
+trips has pickup time equal to dropoff time, so `is_non_positive_duration` removes all of them. Other vendors:
+10,951 zero-duration trips of 61.7M since 2025-06 (0.02%). Effect: yellow 2025 onward undercounts by about
+1.3% in every story and on the home page (e.g. story 1's 2025 yellow inbound change). Yellow's zero or negative
+fares also rose from 0.49% (2021) to 2.03% (2025) and fell to about 0.5% in 2026, not traced. Options, not yet
+decided: keep removing them (current), or treat a vendor-wide zero duration as a field problem (count the trips,
+exclude them from duration and speed metrics), like `is_dropoff_unrecorded` for early fhv. The page states the
+current behaviour.
 
 **M4.7 Release.** Production verification, screenshots, README.
 
@@ -1161,8 +1226,8 @@ Progress (2026-12-18):
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
 | M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
-| M4.5 Home story index | Steps 1–5 done 2026-12-18; branch preview verified; production pending. |
-| M4.6 How it's built, dbt docs | To do |
+| M4.5 Home story index | Done 2026-12-18. Live in production (PR #9). |
+| M4.6 How it's built, dbt docs | Planned 2026-12-18; in progress. |
 | M4.7 Release | To do |
 
 ### M5 plan: data explorer (outlined 2026-12-17)
