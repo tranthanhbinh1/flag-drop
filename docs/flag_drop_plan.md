@@ -994,11 +994,10 @@ Findings while writing the page (2026-12-18), from `monthly_trips.json`, Gold an
   - 2024–25: Flex Fare (`payment_type = 0`) Bronx pickups rose from about 300 a month in mid-2023 to
     26,473 in March 2025; metered pickups went from about 4.8k to 8k. The steps in 2024-03 and
     2025-02/03 are Flex Fare. The growth is spread across zones (top zone 8.9% in 2025, similar to 2019).
-- Open, blocks M4.4: from 2026-05 to 2026-06, vendor 1's metered yellow pickups fell 99% in the Bronx
-  (21,884 to 317), 96% in Brooklyn, 36% in Queens and 16% in Manhattan, while vendor 2 and Flex Fare
-  barely moved. 2026 is outside story 2's yellow window, but the drop raises borough ride-hail shares from
-  2026-06 (Bronx 99.2% in 2026-09) and will reach the borough recovery index. Find the cause (raw files,
-  Silver flags, or a real change) before building M4.4.
+- From 2026-05 to 2026-06, vendor 1's metered yellow pickups fell 99% in the Bronx (21,884 to 317), 96% in
+  Brooklyn, 36% in Queens and 16% in Manhattan, while vendor 2 and Flex Fare barely moved. 2026 is outside
+  story 2's yellow window, but the drop raises borough ride-hail shares from 2026-06 (Bronx 99.2% in
+  2026-09). Resolved 2026-12-18 as a source reporting change; see "Yellow series break at 2026-06" in M4.4.
 
 **M4.4 Story 3, "COVID and recovery".** Recovery index by service (yellow, green, ride-hail) and
 geography, 2020 to the latest month, as defined in M4.0.
@@ -1014,6 +1013,40 @@ geography, 2020 to the latest month, as defined in M4.0.
    - "Still below 2019 levels as of <latest month>".
    - Limitations, including the January baseline note in M4.0.
 5. Release.
+
+**Yellow series break at 2026-06 (investigated and decided 2026-12-18).** Vendor 1 stopped reporting most of
+its metered trips outside Manhattan from the 2026-06 file on. Our pipeline reproduces the raw file exactly.
+- Raw files: vendor 1 rows fell from 805,221 (2026-05) to 613,145 (2026-06) and 595,928 (2026-07); its
+  outer-borough metered rows went from 137,736 to 40,557. Silver keeps every raw row (about 0.1% flagged
+  invalid), so the pipeline is not the cause.
+- It is a step on the first day of the file: vendor 1 metered outer-borough pickups were 5,461 on Tuesday
+  26 May and 1,365 on Tuesday 2 June. No other vendor, Flex Fare or green picked the trips up.
+- The same file adds `request_source` (§2), set only on Flex Fare trips: `HV0003` (Uber's HVFHS licence)
+  1.67M of about 1.98M Flex Fare trips in 2026-06..07, then `A` (about 298k), e-hail licences
+  `EH0004`/`EH0010`, and `CC`. Metered trips always have it null.
+- The records can't say whether the trips stopped or stopped being reported. Vendor 1's metered Bronx
+  pickups had risen from about 6.5k a month (early 2025) to 23k (2026-04) before falling to 317, so the
+  rise may have been the unusual part. Only the TLC can confirm.
+- Effect: citywide yellow steps down about 4–5% in 2026-06; Bronx and Brooklyn yellow are not comparable
+  across the boundary; story 2's borough shares from 2026-06 move slightly.
+
+Rule for story 3 (and the M5 explorer):
+- Yellow rows carry a `series_break` flag computed in Python, true for 2026-06, so the boundary lives in
+  one place. The page draws a gap in every yellow line before that month, like story 2's 2020 break.
+- The index is still published after the break, citywide and by borough.
+- Any "still below 2019 levels" claim for Bronx or Brooklyn yellow names the latest month before the
+  break, not the latest month.
+- Limitations: "From June 2026, one yellow taxi vendor reports far fewer metered trips outside Manhattan.
+  Yellow figures before and after that month can't be compared directly."
+- pytest: the flag is set for yellow only and only for the break month; a borough claim never anchors
+  on a month after the break.
+
+Also seen, not investigated: FHV car-service trips dip in 2026-06 (2.42M in May, 1.89M in June, 2.14M in
+July; outer-borough pickups about halved). Car services are outside every share and index, so this only
+affects the home page total.
+
+Follow-up: a Silver asset check on vendor volume (flag a vendor × borough × service month that moves more
+than 50% against its trailing mean). The pickup gate measures zone coverage, so it can't catch missing rows.
 
 **M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
 
@@ -1034,7 +1067,7 @@ geography, 2020 to the latest month, as defined in M4.0.
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
-| M4.4 Story 3 | Planned 2026-12-17; after M4.3. Blocked on the 2026-06 vendor 1 drop (M4.3 findings). |
+| M4.4 Story 3 | Planned 2026-12-17; next. 2026-06 yellow series break decided 2026-12-18. |
 | M4.5 Home story index | To do |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
@@ -1321,3 +1354,9 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   against `fct_trips_daily_zone` before writing, so the headline total is unchanged (4,412,927,908) and a
   stale history mart fails the export. Rejected: the app line alone (it understates 2015–2016 and leaves the
   caveat to a note most readers skip), and a dashed unknown-base line (it reads as a fourth service).
+- **2026-12-18 — Yellow series break at 2026-06.** From the 2026-06 file, vendor 1 reports far fewer metered
+  trips outside Manhattan (outer-borough metered rows 137,736 to 40,557; a step on 1 June, in the raw files,
+  alongside the new `request_source` column). Story 3 marks a break: a gap in the yellow lines, the index
+  kept after it, a limitations note, and Bronx and Brooklyn yellow claims anchored on the last month before
+  the break. Rejected: cutting Bronx and Brooklyn yellow at 2026-05 (loses four months of valid citywide and
+  Manhattan data), and publishing unmarked (shows a decline the records can't support).
