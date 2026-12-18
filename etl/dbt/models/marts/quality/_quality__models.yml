@@ -7,17 +7,46 @@ models:
       quality flag. Keyed by the file, not the pickup, so out-of-period trips are counted here (and only here).
     columns:
       - name: ds_partition_date
+        data_type: date
         description: First day of the TLC file's month; also the partition column (one Parquet file per month).
         data_tests: [not_null]
       - name: service
+        data_type: varchar
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: ["yellow", "green", "fhv", "fhvhv"]
       - name: rows
+        data_type: bigint
         data_tests: [not_null]
       - name: distance_invalid_trips
+        data_type: bigint
         description: >
           Rows with is_distance_invalid (distance zero or missing, or faster than 80 mph over the trip). A field
           flag: these trips stay valid, they are only left out of miles. Null for fhv (no distance recorded).
+      - name: dropoff_unrecorded_trips
+        data_type: bigint
+        description: >
+          Rows with is_dropoff_unrecorded: real trips with no usable dropoff time, so no duration. fhv
+          pickup-only records until 2017-05, and yellow vendors that stamp every trip with dropoff = pickup
+          (vendor 7 from 2024-12). A field flag: the trips stay valid. Null for green and fhvhv.
+      - name: valid_trips
+        data_type: bigint
+      - name: flagged_trips
+        data_type: bigint
+      - name: non_positive_duration_trips
+        data_type: bigint
+      - name: non_positive_fare_trips
+        data_type: bigint
+      - name: out_of_period_trips
+        data_type: bigint
+      - name: passenger_count_invalid_trips
+        data_type: bigint
+      - name: passenger_count_missing_trips
+        data_type: bigint
+      - name: fare_unrecorded_trips
+        data_type: bigint
+    config:
+      contract:
+        enforced: true

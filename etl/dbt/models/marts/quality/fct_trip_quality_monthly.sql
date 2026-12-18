@@ -12,7 +12,8 @@ with
             is_passenger_count_invalid,
             passenger_count is null as is_passenger_count_missing,
             is_fare_unrecorded,
-            is_distance_invalid
+            is_distance_invalid,
+            is_dropoff_unrecorded
         from {{ ref("stg_silver__yellow") }}
         where {{ partition_window("ds_partition_date") }}
 
@@ -28,7 +29,8 @@ with
             is_passenger_count_invalid,
             passenger_count is null as is_passenger_count_missing,
             is_fare_unrecorded,
-            is_distance_invalid
+            is_distance_invalid,
+            null::boolean as is_dropoff_unrecorded
         from {{ ref("stg_silver__green") }}
         where {{ partition_window("ds_partition_date") }}
 
@@ -44,7 +46,8 @@ with
             null::boolean as is_passenger_count_invalid,
             null::boolean as is_passenger_count_missing,
             false as is_fare_unrecorded,
-            is_distance_invalid
+            is_distance_invalid,
+            null::boolean as is_dropoff_unrecorded
         from {{ ref("stg_silver__fhvhv") }}
         where {{ partition_window("ds_partition_date") }}
 
@@ -60,7 +63,8 @@ with
             null::boolean as is_passenger_count_invalid,
             null::boolean as is_passenger_count_missing,
             false as is_fare_unrecorded,
-            null::boolean as is_distance_invalid
+            null::boolean as is_distance_invalid,
+            is_dropoff_unrecorded
         from {{ ref("stg_silver__fhv") }}
         where {{ partition_window("ds_partition_date") }}
     )
@@ -85,6 +89,10 @@ select
     count(*) filter (where is_fare_unrecorded) as fare_unrecorded_trips,
     case
         when service <> 'fhv' then count(*) filter (where is_distance_invalid)
-    end as distance_invalid_trips
+    end as distance_invalid_trips,
+    case
+        when service in ('yellow', 'fhv')
+        then count(*) filter (where is_dropoff_unrecorded)
+    end as dropoff_unrecorded_trips
 from rows
 group by ds_partition_date, service

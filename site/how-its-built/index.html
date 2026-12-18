@@ -173,10 +173,11 @@
               </p>
               <p class="finding" id="quality-finding"></p>
               <p>
-                Yellow taxis’ share rose in 2025 because a vendor that began reporting in December 2024 records
-                every trip with the same pickup and dropoff time. All of its trips, about 50,000 a month or 1.3% of
-                yellow records, are removed. Zero or negative fares also rose from 2021 to 2025 and fell in 2026; we
-                haven’t traced why.
+                Some records have no usable dropoff time: for-hire bases reported pickups only until mid-2017, and
+                since December 2024 one yellow taxi vendor stamps every trip with the same pickup and dropoff time.
+                Its fares, distances and zones look like any other vendor’s, so these trips count, but stay out of
+                trip-length and speed figures. Yellow taxis’ zero or negative fares rose from 2021 to 2025 and fell
+                in 2026; we haven’t traced why.
               </p>
             </div>
             <div>
@@ -212,8 +213,9 @@
               </li>
               <li><strong>Weekly.</strong> Each service’s newest month is at most two months old.</li>
               <li>
-                <strong>dbt.</strong> 55 tests: not-null, accepted values, unique keys and zone relationships, plus
-                nine SQL tests that check each mart’s grain and reconcile Gold totals with Silver.
+                <strong>dbt.</strong> Contracts on the five marts, so a build fails if a column’s name or type
+                changes. 55 tests: not-null, accepted values, unique keys and zone relationships, plus nine SQL tests
+                that check each mart’s grain and reconcile Gold totals with Silver.
               </li>
               <li>
                 <strong>Site data.</strong> Each extract is reconciled with Gold before it is written, and the

@@ -196,6 +196,7 @@ Y2024 = Layout(
         "Airport_fee": 0.0,
     },
     names={
+        "vendor_id": "VendorID",
         "pickup_ts": "tpep_pickup_datetime",
         "dropoff_ts": "tpep_dropoff_datetime",
         "passenger_count": "passenger_count",
@@ -419,3 +420,32 @@ def test_80_mph_is_still_a_plausible_distance(layout: Layout):
 def test_a_non_positive_duration_is_not_also_a_distance_error(layout: Layout):
     row = layout.run({"dropoff_ts": layout.ts(15, 8, 0)}).row(0, named=True)
     assert (row["is_non_positive_duration"], row["is_distance_invalid"]) == (True, False)
+
+
+def _vendor_trips(layout: Layout, vendor: int, count: int, same_time: int) -> list[dict]:
+    at_pickup = {"dropoff_ts": layout.ts(15, 8, 0)}
+    return [{"vendor_id": vendor} | (at_pickup if i < same_time else {}) for i in range(count)]
+
+
+def test_a_vendor_that_never_records_dropoffs_keeps_its_trips_without_a_duration():
+    layout = Y2024
+    df = layout.run(*_vendor_trips(layout, 7, 100, 100), *_vendor_trips(layout, 2, 100, 1))
+    validate_silver(df, SILVER_YELLOW, layout.month)
+    silent = df.filter(pl.col("vendor_id") == 7)
+    assert silent["is_dropoff_unrecorded"].all()
+    assert silent["is_valid_trip"].all()
+    assert silent["trip_duration_min"].is_null().all()
+    assert not silent["is_non_positive_duration"].any()
+    assert silent["is_distance_invalid"].all()
+    other = df.filter(pl.col("vendor_id") == 2)
+    assert other["is_non_positive_duration"].sum() == 1
+    assert not other["is_dropoff_unrecorded"].any()
+
+
+def test_a_vendor_below_the_share_or_the_minimum_keeps_its_zero_durations_as_errors():
+    layout = Y2024
+    mostly = layout.run(*_vendor_trips(layout, 7, 100, 98))
+    few = layout.run(*_vendor_trips(layout, 7, 99, 99))
+    for df in (mostly, few):
+        assert not df["is_dropoff_unrecorded"].any()
+        assert df["is_non_positive_duration"].sum() == df.filter(pl.col("trip_duration_min") == 0).height

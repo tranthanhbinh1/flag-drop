@@ -38,7 +38,7 @@ test("monthName reads the month in UTC", () => {
 
 test("the committed congestion card reads as the story does", () => {
   const { yellow, fhvhv } = inboundChanges(card("congestion"));
-  assert.equal(formatChange(yellow), "+16.8%");
+  assert.equal(formatChange(yellow), "+18.2%");
   assert.equal(formatChange(fhvhv), "−3.8%");
 });
 
@@ -79,13 +79,13 @@ test("the committed recovery card breaks yellow at 2026-06 only", () => {
 test("the committed cards read as their stories' ledes", () => {
   assert.equal(
     finding(card("congestion")),
-    "Trips into the zone, 2024 to 2025: yellow taxis\u00a0+16.8%, ride\u2011hail\u00a0−3.8%.",
+    "Trips into the zone, 2024 to 2025: yellow taxis\u00a0+18.2%, ride\u2011hail\u00a0−3.8%.",
   );
   assert.equal(
     finding(card("ride_hail")),
-    "Apps carried 10.3%–16.1% of taxi and ride\u2011hail trips in January 2015 and 84.5% in September 2026.",
+    "Apps carried 10.3%–16.1% of taxi and ride\u2011hail trips in January 2015 and 84.3% in September 2026.",
   );
-  assert.match(finding(card("recovery")), /^Yellow taxis fell to \d+% of 2019 in \w+ 2020\. By September 2026: ride\u2011hail\u00a0105%, yellow\u00a058%\.$/);
+  assert.match(finding(card("recovery")), /^Yellow taxis fell to \d+% of 2019 in \w+ 2020\. By September 2026: ride\u2011hail\u00a0105%, yellow\u00a059%\.$/);
 });
 
 test("an unknown story gets no finding rather than an error", () => {

@@ -124,14 +124,16 @@ YELLOW_FLAGS = (
     "is_passenger_count_invalid",
     "is_fare_unrecorded",
     "is_distance_invalid",
+    "is_dropoff_unrecorded",
 )
 
 SILVER_YELLOW = SilverTable(
     name="silver_yellow",
     schema_versions=("2009-01", "2010-01", "2011-01", "2023-02", "2025-01", "2026-06"),
     flags=YELLOW_FLAGS,
-    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded", "is_distance_invalid"),
-    required=("pickup_ts", "dropoff_ts", "trip_duration_min"),
+    field_flags=("is_passenger_count_invalid", "is_fare_unrecorded", "is_distance_invalid", "is_dropoff_unrecorded"),
+    # trip_duration_min is null when the vendor didn't record the dropoff (`is_dropoff_unrecorded`).
+    required=("pickup_ts", "dropoff_ts"),
     schema=pl.Schema(
         {
             "vendor_id": pl.Int32,  # TLC ids; 2009-2010 CMT/VTS -> 1/2, DDS -> 101 (Flag Drop-only)
@@ -160,7 +162,7 @@ SILVER_YELLOW = SilverTable(
             "cbd_congestion_fee": pl.Float64,
             "total_amount": pl.Float64,
             "request_source": pl.String,
-            "trip_duration_min": pl.Float64,  # (dropoff_ts - pickup_ts) in minutes; may be <= 0
+            "trip_duration_min": pl.Float64,  # (dropoff_ts - pickup_ts) in minutes; may be <= 0; null if unrecorded
             **_flags(*YELLOW_FLAGS),
             **LINEAGE,
         }

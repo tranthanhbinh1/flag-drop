@@ -568,10 +568,11 @@ months of prior years. Use yellow and high-volume ride-hail (`fhvhv`) throughout
 
 | Trips classified as `into` | 2024 | 2025 | Change |
 |---|---:|---:|---:|
-| Yellow | 5,954,802 | 6,955,989 | +16.8% |
+| Yellow | 5,954,835 | 7,037,221 | +18.2% |
 | High-volume ride-hail | 19,731,371 | 18,975,308 | −3.8% |
 
 These counts agree across the committed monthly and hourly extracts. Lead with the divergence.
+(Figures since 2026-12-18 count yellow vendor 7, see M4.6; before that: 5,954,802, 6,955,989, +16.8%.)
 In `etl/flag_drop/site_data.py`, `into` means an inside dropoff with a pickup classified as outside,
 boundary or unknown. The extracts cannot isolate confirmed crossings. Explain the fee-based zone
 classification and avoid attributing changes to the toll. TLC records omit private cars and transit.
@@ -1198,8 +1199,8 @@ Progress (2026-12-18, committed in `a673bf1`):
   apart, and refuses to export if invalid is ever below missing.
 - Step 3: `/how-its-built/` with pipeline, lineage, data quality (one panel per service on a shared scale:
   no fourth colour passed the validator beside the story palette), checks, runtimes, sizes and cost. dbt
-  facts from the manifest: 55 tests, 11 models, 3 seeds, 4 sources, **no enforced contracts** (§4 and §7
-  mention contracts; the page doesn't claim them).
+  facts from the manifest: 55 tests, 11 models, 3 seeds, 4 sources, no enforced contracts at the time (§4 and §7
+  claimed them; the page didn't). Contracts were added afterwards, see below.
 - Step 4: home notes and all three story footers link to the page; the home notes also link `/dbt/`.
 - Step 5 local: 39 Node and 415 pytest tests; Chrome at 320/375/768/1200 px in light and dark on the page
   and the home page with no overflow or console errors; Tab reaches the chapter links in order; with the
@@ -1219,9 +1220,30 @@ trips has pickup time equal to dropoff time, so `is_non_positive_duration` remov
 10,951 zero-duration trips of 61.7M since 2025-06 (0.02%). Effect: yellow 2025 onward undercounts by about
 1.3% in every story and on the home page (e.g. story 1's 2025 yellow inbound change). Yellow's zero or negative
 fares also rose from 0.49% (2021) to 2.03% (2025) and fell to about 0.5% in 2026, not traced. Options, not yet
-decided: keep removing them (current), or treat a vendor-wide zero duration as a field problem (count the trips,
-exclude them from duration and speed metrics), like `is_dropoff_unrecorded` for early fhv. The page states the
-current behaviour.
+considered: keep removing them, or treat a vendor-wide zero duration as a field problem (count the trips,
+exclude them from duration and speed metrics), like `is_dropoff_unrecorded` for early fhv.
+
+**Decided 2026-12-18: count them.** Silver yellow sets `is_dropoff_unrecorded` (a field flag) on trips with
+dropoff = pickup when at least 99% of that vendor's trips in the file do so and the vendor has at least 100
+trips there; those trips get a null `trip_duration_min` and no `is_non_positive_duration`. Over the whole history
+only vendor 7 (2024-12..2026-09, 22 vendor-files, all at 100%) matches; green has none. The existing distance
+rule marks a null duration as distance-invalid, so these trips stay out of both `trip_miles` and
+`trip_duration_min_with_distance`, and no mart or page divides `trip_duration_min` by `trips`.
+- Silver yellow backfill `eozbknsm` (213 months, ~16 min): rows unchanged at 1,860,540,041; valid trips
+  +951,144 to 1,853,615,347; the flag is set on exactly those 951,144 rows.
+- Gold: unpartitioned run `b74ce576` and monthly marts backfill `ssszqagq` (213 partitions each of the three
+  monthly marts); all 55 dbt checks succeeded, including both Silver↔Gold reconciliations.
+- Published figures that moved: story 1 yellow inbound 2025 6,955,989 → 7,037,221 (+16.8% → **+18.2%**; 2024
+  +33 trips); card 02 latest ride-hail share 84.5% → **84.3%**; card 03 yellow index 58 → **59**. Before 2024-12
+  nothing changed (−52% for 2011→2019, the April 2020 low of 3%). The quality mart and extract carry
+  `dropoff_unrecorded`, and the page says these trips count.
+
+**dbt contracts added 2026-12-18.** All five marts (`fct_trips_daily_zone`, `fct_trips_hourly_area`,
+`fct_trip_quality_monthly`, `fct_fhv_base_monthly`, `fct_fhv_trips_classified`) set `contract: enforced` and
+declare every column's `data_type` (types from DuckDB's `describe` of each compiled model; 33 columns were
+undocumented before). dbt-duckdb's `external` materialization builds a temp table through `create_table_as`,
+which checks the contract before the Parquet `COPY`, so a drifted column fails the run before anything is
+written. Verified by the Gold runs above. The contract claims in §1, §4, §5 and §7 now hold.
 
 **M4.7 Release.** Production verification, screenshots, README.
 
