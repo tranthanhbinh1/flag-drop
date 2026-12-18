@@ -1187,7 +1187,7 @@ results live in Dagster's Postgres).
    keyboard, the page with its extract missing, the leak scan on the committed docs, branch preview, then
    production verified and recorded here.
 
-Progress (2026-12-18, uncommitted):
+Progress (2026-12-18, committed in `a673bf1`):
 - Step 1: `make site-dbt-docs` writes `site/dbt/index.html` (2.7 MB) with `root_path` made relative; it refuses
   to write while the home directory, the endpoint's host:port, `MINIO_SECRET_KEY`, `DAGSTER_PG_PASSWORD` or
   `RAW_DATA_DIR` is in the file (a bare "localhost" is in the docs' own JavaScript, hence host:port).
@@ -1204,6 +1204,14 @@ Progress (2026-12-18, uncommitted):
 - Step 5 local: 39 Node and 415 pytest tests; Chrome at 320/375/768/1200 px in light and dark on the page
   and the home page with no overflow or console errors; Tab reaches the chapter links in order; with the
   extract missing the page keeps its prose and says the figures couldn't load.
+- Released: branch preview checked first (all 31 site files byte-identical to `a673bf1`, both Chrome checks
+  passing, leak scan of the served `/dbt/` clean). Merged to `main` in PR #11 (`ec5c6ec`; PR #10 was opened
+  in reverse, `main` into `develop`, and is empty). Production verified at
+  https://flag-drop.tranngocthanhbinh01.workers.dev/how-its-built/: all 31 files return 200 and are
+  byte-identical to `main`; the page and home checks pass at 320/375/768/1200 px in light and dark; `/dbt/` is
+  2.7 MB with no leaks; the three stories render and link to the page. During the first minutes of the rollout
+  some edges still served the old version (`/dbt/` and the new extract 404, two story pages without the new
+  link); a second pass a few minutes later was clean. Check production twice, a few minutes apart.
 
 **Yellow vendor 7 records zero durations (found 2026-12-18 while building the data-quality section).** Vendor 7
 first appears in the 2024-12 file (230 trips), grows to 50–67k trips a month by mid-2025, and every one of its
@@ -1227,7 +1235,7 @@ current behaviour.
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
 | M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
 | M4.5 Home story index | Done 2026-12-18. Live in production (PR #9). |
-| M4.6 How it's built, dbt docs | Planned 2026-12-18; in progress. |
+| M4.6 How it's built, dbt docs | Done 2026-12-18. Live in production (PR #11). |
 | M4.7 Release | To do |
 
 ### M5 plan: data explorer (outlined 2026-12-17)
