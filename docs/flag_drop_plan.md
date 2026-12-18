@@ -358,7 +358,7 @@ Carry over from the thesis (`nyc_tlc_silver_quality.py`) and translate:
 | `is_valid_trip_derivation` (duration > 0) | Silver flag column (Polars) + asset check on flag rate |
 | Pandera schema validation | Silver: strict cast to the target `pl.Schema` per dataset (fails on drift) + Delta schema enforcement on write; Gold: dbt contracts + `not_null`/`accepted_range` |
 
-New: per-month invalid-trip rate published to `mart_data_quality__month` and rendered on the site.
+New: per-month invalid-trip rate published to `fct_trip_quality_monthly` and rendered on the site (M4.6).
 
 ## 8. Repository layout
 
@@ -1251,6 +1251,30 @@ How-it's-built Chrome checks pass at 320/375/768/1200 px in light and dark; the 
 read +18.2%, 84.3% and 59%; the served dbt docs show the enforced contracts.
 
 **M4.7 Release.** Production verification, screenshots, README.
+
+Planned 2026-12-18. Readers: hiring managers and reviewers landing on the GitHub repo, who decide in about a
+minute whether to open the site or the code.
+1. **CI gap.** CI runs only `tests/congestion.test.mjs`; the card, ride-hail, recovery and How-it's-built tests
+   never run on GitHub. CI calls `make test-site` instead.
+2. **Licence.** MIT for the code (decided 2026-12-18); the README says TLC data has its own terms.
+3. **Screenshots.** `docs/screenshots/`: home, one view per story and How-it's-built, captured from production
+   with headless Chrome at 1280 px in light mode, each under 300 KB.
+4. **README.** What it is and the live link first; the three findings with screenshots; architecture
+   (Bronze → Silver → Gold → extracts → site, with the why per layer); how quality is checked (flags, asset
+   checks, contracts, 55 dbt tests, reconciliations); running cost and rebuild times; how to run it locally;
+   repo layout; a section in the owner's own words. Figures that change with data refreshes link to the site
+   instead of being repeated. No claim the code doesn't back.
+5. **Production verification.** Every page at 320/375/768/1200 px in light and dark, all files byte-identical
+   to `main`, checked twice a few minutes apart.
+
+Progress 2026-12-18:
+- Step 1: CI runs `make test-site` (all five Node test files) before the extract check.
+- Step 2: `LICENSE` (MIT, holder `tranthanhbinh1`).
+- Step 3: six screenshots in `docs/screenshots/` (home, congestion trips and map, ride-hail share, recovery,
+  How-it's-built pipeline), 89–170 KB each, from production at 1280 px, light mode, after the vendor 7 release.
+- Step 4: README rewritten. Findings are described without figures that move with a data refresh; the
+  screenshots carry the numbers as of their capture. The "Why I built this" section is in the owner's
+  words. Every claim checked against the code and CI; all links return 200.
 
 | Step | Status |
 |---|---|
