@@ -1142,6 +1142,12 @@ Progress (2026-12-18):
   their links and draw nothing, and the stats, chart and lede load. Branch preview at
   https://develop-flag-drop.tranngocthanhbinh01.workers.dev/: every changed file byte-identical to `d3125d1`
   and the same checks pass; story 2's lede unchanged.
+- Released: merged to `main` in PR #9 (`5f9edd2`). Production verified at
+  https://flag-drop.tranngocthanhbinh01.workers.dev/: all 25 files under `site/` return 200 and are
+  byte-identical to `main`; the step 5 Chrome checks pass unchanged (both modes, four widths, keyboard,
+  `story_cards.json` missing); the cards read +16.8%/−3.8%, 10.3%–16.1% to 84.5%, and 3% (April 2020) to
+  105/58 (September 2026); the stats read 4.41 billion, −52% (2011 to 2019) and 5.2× (2025); `/congestion/`,
+  `/ride-hail/` and `/recovery/` render their charts, and story 2's lede is unchanged.
 
 **M4.6 "How this is built" and public dbt docs.**
 - Page: architecture, lineage, data quality results and costs (§3).
@@ -1161,7 +1167,7 @@ Progress (2026-12-18):
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
 | M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
-| M4.5 Home story index | Steps 1–5 done 2026-12-18; branch preview verified; production pending. |
+| M4.5 Home story index | Done 2026-12-18. Live in production (PR #9). |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
 
