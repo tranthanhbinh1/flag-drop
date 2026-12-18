@@ -1245,6 +1245,11 @@ undocumented before). dbt-duckdb's `external` materialization builds a temp tabl
 which checks the contract before the Parquet `COPY`, so a drifted column fails the run before anything is
 written. Verified by the Gold runs above. The contract claims in §1, §4, §5 and §7 now hold.
 
+Released 2026-12-18 in PR #12 (`dfdc291`, from `15273d6`) after the branch preview passed. Production: all 31
+site files return 200 and are byte-identical to `main` on two passes three minutes apart; home and
+How-it's-built Chrome checks pass at 320/375/768/1200 px in light and dark; the stories render; the home cards
+read +18.2%, 84.3% and 59%; the served dbt docs show the enforced contracts.
+
 **M4.7 Release.** Production verification, screenshots, README.
 
 | Step | Status |
