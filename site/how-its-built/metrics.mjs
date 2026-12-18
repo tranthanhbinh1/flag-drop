@@ -14,6 +14,7 @@ export const fieldFlags = {
   passenger_count_out_of_range: "Passenger count outside 1–6",
   fare_unrecorded: "Fare not recorded (Flex Fare)",
   distance_invalid: "Distance zero, missing or implausible",
+  dropoff_unrecorded: "Dropoff time not recorded",
 };
 
 export function removed(row) {

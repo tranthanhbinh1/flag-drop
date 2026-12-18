@@ -341,7 +341,8 @@ def data_quality_monthly(con: duckdb.DuckDBPyConnection) -> dict:
             passenger_count_missing_trips as passenger_count_missing,
             passenger_count_invalid_trips - passenger_count_missing_trips as passenger_count_out_of_range,
             fare_unrecorded_trips as fare_unrecorded,
-            distance_invalid_trips as distance_invalid
+            distance_invalid_trips as distance_invalid,
+            dropoff_unrecorded_trips as dropoff_unrecorded
         from gold.fct_trip_quality_monthly
         order by month, service
         """,

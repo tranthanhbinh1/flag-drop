@@ -14,6 +14,12 @@ and a `total_amount` of ~$1.40/mile with no tip. Times, distances and zones look
 have no offsetting twin row, and the pattern stops in 2025-12 while Flex Fare volume keeps growing, so they
 are real trips whose fare wasn't recorded: valid trips, excluded from money metrics. ~0.1-0.5% of yellow
 trips/month in 2024, 2-6% in 2025-01..11. Refunds/voids (negative fare *and* total) stay non-positive fares.
+
+Vendors that don't record dropoff times (`is_dropoff_unrecorded`, checked against every file, 2026-12-18): vendor
+7 first reports in 2024-12 and stamps every trip with dropoff = pickup, while its fares, distances and zones match
+other vendors'. Its trips are real, so the duration becomes unknown (null) instead of removing the trip. The rule
+is per file and vendor, not per id: no other vendor-file in 2009-2026 has even half its trips at dropoff = pickup,
+so scattered zero durations stay non-positive durations.
 """
 
 from datetime import UTC, datetime
@@ -98,6 +104,19 @@ def _decode_legacy(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+DROPOFF_UNRECORDED_SHARE = 0.99
+DROPOFF_UNRECORDED_MIN_TRIPS = 100
+
+
+def dropoff_unrecorded() -> pl.Expr:
+    """Trips of a vendor that stamps (nearly) every trip in the file with dropoff = pickup."""
+    same_time = (pl.col("dropoff_ts") == pl.col("pickup_ts")).fill_null(False)
+    vendor_records_none = (same_time.mean().over("vendor_id") >= DROPOFF_UNRECORDED_SHARE) & (
+        pl.len().over("vendor_id") >= DROPOFF_UNRECORDED_MIN_TRIPS
+    )
+    return (same_time & vendor_records_none).alias("is_dropoff_unrecorded")
+
+
 def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.DataFrame:
     version = SILVER_YELLOW.schema_version_for(source_month)
 
@@ -114,11 +133,16 @@ def standardize(raw: pl.DataFrame, source_month: str, source_file: str) -> pl.Da
     df = df.cast({c: t for c, t in schema.items() if c in df.columns}, strict=True)
 
     df = (
-        df.with_columns(
-            ((pl.col("dropoff_ts") - pl.col("pickup_ts")).dt.total_microseconds() / 60e6).alias("trip_duration_min"),
+        df.with_columns(dropoff_unrecorded())
+        .with_columns(
+            pl.when(~pl.col("is_dropoff_unrecorded"))
+            .then((pl.col("dropoff_ts") - pl.col("pickup_ts")).dt.total_microseconds() / 60e6)
+            .alias("trip_duration_min"),
         )
         .with_columns(
-            (pl.col("trip_duration_min") <= 0).fill_null(True).alias("is_non_positive_duration"),
+            ((pl.col("trip_duration_min") <= 0).fill_null(True) & ~pl.col("is_dropoff_unrecorded")).alias(
+                "is_non_positive_duration"
+            ),
             (pl.col("pickup_ts").dt.strftime("%Y-%m") != source_month).fill_null(True).alias("is_out_of_period"),
             (~pl.col("passenger_count").is_between(1, 6)).fill_null(True).alias("is_passenger_count_invalid"),
             distance_invalid("trip_distance"),

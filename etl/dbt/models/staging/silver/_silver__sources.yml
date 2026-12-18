@@ -10,7 +10,9 @@ sources:
       external_location: "delta_scan('{{ env_var('SILVER_ROOT_URI') }}/silver/{name}')"
     tables:
       - name: yellow
-        description: Yellow taxi trips, 2009+. Every raw row, flagged (`is_valid_trip`), never filtered.
+        description: >
+          Yellow taxi trips, 2009+. Every raw row, flagged (`is_valid_trip`), never filtered. Vendor 7 (from
+          2024-12) never records a dropoff time (`is_dropoff_unrecorded`: valid, no duration).
         meta:
           dagster:
             asset_key: ["silver", "yellow"]
