@@ -958,7 +958,7 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
      yellow's outer-borough decline after 2013 went to green, not to ride-hail.
 5. Release.
 
-Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
+Done 2026-12-18.
 - Steps 1–2 committed in `24821dd`.
 - Step 3: `site/ride-hail/metrics.mjs` and `tests/ride_hail.test.mjs` (13 tests, run by `make test-site`).
   `shareDirection` returns `rise`, `fall` or `null`: a fall mirrors the rise rule, touching ranges and
@@ -966,8 +966,20 @@ Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
 - Step 4: the page at `/ride-hail/`, checked in Chrome at 375 and 1200 px. Every figure, the lede
   included, comes from the extracts. Borough share panels share one 0–100% scale; the yellow panels each
   have their own. The yellow line breaks at 2020. The yellow colour is below 3:1 contrast on the
-  background, so a "Show the numbers" table holds the annual counts.
-- Not linked to story 3 yet; add the link when M4.4 ships.
+  background, so a "Show the numbers" table holds the annual counts. The citywide share chart has one
+  too (each January plus the latest month), so the pre-2019 ranges can be read without hovering.
+- Step 5, release. Merged to `main` in PR #7 (`37d0a9d`). Local checks before the push: Chrome at
+  320/375/768/1200 px with no horizontal overflow; chapter links size to their labels below 540 px so none
+  wrap; 19 tab stops in reading order, each with a visible outline, and the tables open with Enter; with
+  `ride_hail_share_monthly.json` removed the page hides the story and shows the error; no console errors.
+  Production verified at https://flag-drop.tranngocthanhbinh01.workers.dev/ride-hail/: the page, its
+  four files, both new extracts, `monthly_trips.json`, `/` and `/congestion/` return 200 and are
+  byte-identical to `main`; all 12 charts render with no console errors; the lede reads −52% (2011→2019),
+  10.3%–16.1% (2015-01) and 84.5% (2026-09), the peak note 94.1% (2020-04), the lowest borough share
+  Manhattan at 69.3%.
+- Left for later: the link to story 3 (when M4.4 ships), a home page link (M4.5), the header brand
+  wrapping at 320 px on both story pages, and moving the copied CSS, table helper and chapter tracking
+  into shared files (M4.5).
 
 Findings while writing the page (2026-12-18), from `monthly_trips.json`, Gold and yellow Silver:
 - The citywide share peaks at 94.1% in April 2020 because yellow fell faster than apps (−97% and −80%
@@ -1021,7 +1033,7 @@ geography, 2020 to the latest month, as defined in M4.0.
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
-| M4.3 Story 2 | Extracts, tests, metrics and page built 2026-12-18; release next. |
+| M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
 | M4.4 Story 3 | Planned 2026-12-17; after M4.3. Blocked on the 2026-06 vendor 1 drop (M4.3 findings). |
 | M4.5 Home story index | To do |
 | M4.6 How it's built, dbt docs | To do |
