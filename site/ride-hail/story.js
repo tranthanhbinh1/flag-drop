@@ -1,3 +1,4 @@
+import { el, load, showLoadError, table, trackChapters } from "../shared/story.mjs";
 import {
   bandPoints,
   boroughs,
@@ -16,19 +17,12 @@ import {
   yellowSeries,
 } from "./metrics.mjs";
 
-const el = (id) => document.getElementById(id);
 const colors = { yellow: "#cc8500", rideHail: "#644bc4" };
 const firstYear = 2011;
 const count = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
 const date = (p) => new Date(p.month + "-01T00:00Z");
 const monthName = (p) => d3.utcFormat("%B %Y")(date(p));
 const chartStyle = { background: "transparent", fontSize: "12px" };
-
-async function load(file) {
-  const response = await fetch("../extracts/" + file);
-  if (!response.ok) throw Error(file);
-  return response.json();
-}
 
 function yellowLine(series, { width, height, label }) {
   return Plot.plot({
@@ -91,21 +85,6 @@ function multiples(target, panels, draw) {
     container.append(cell);
     cell.append(draw(panel, { width: cell.clientWidth, height: 190, label: panel.label }));
   }
-}
-
-function table(headers, rows) {
-  return (
-    "<table><thead><tr><th></th>" +
-    headers.map((h) => "<th>" + h + "</th>").join("") +
-    "</tr></thead><tbody>" +
-    rows
-      .map(
-        ([name, ...cells]) =>
-          '<tr><th scope="row">' + name + "</th>" + cells.map((c) => "<td>" + c + "</td>").join("") + "</tr>",
-      )
-      .join("") +
-    "</tbody></table>"
-  );
 }
 
 function prepare(annual, share) {
@@ -224,26 +203,6 @@ function render(data) {
   );
 }
 
-function trackChapters() {
-  const chapters = [...document.querySelectorAll(".chapters a")];
-  let current;
-  function update() {
-    const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
-    const active = atEnd
-      ? chapters.at(-1)
-      : chapters.findLast((link) => document.querySelector(link.hash).getBoundingClientRect().top <= 100);
-    if (active === current) return;
-    current?.removeAttribute("aria-current");
-    active?.setAttribute("aria-current", "location");
-    current = active;
-  }
-  window.addEventListener("scroll", update, { passive: true });
-  update();
-  if (chapters.some((link) => link.hash === location.hash)) {
-    document.querySelector(location.hash).scrollIntoView();
-  }
-}
-
 async function init() {
   const [annual, share] = await Promise.all(
     ["ride_hail_yellow_annual.json", "ride_hail_share_monthly.json"].map(load),
@@ -270,8 +229,4 @@ async function init() {
   trackChapters();
 }
 
-init().catch((error) => {
-  document.querySelector("article").hidden = true;
-  el("status").textContent = "Couldn’t load the trip data or charts. Please reload, or return to Flag Drop.";
-  console.error(error);
-});
+init().catch(showLoadError);

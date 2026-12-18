@@ -1,6 +1,6 @@
+import { el, load, showLoadError, table, trackChapters } from "../shared/story.mjs";
 import { annual, pickups, profile, ratio, services, sum, years } from "./metrics.mjs";
 
-const el = (id) => document.getElementById(id);
 const colors = { yellow: "#cc8500", fhvhv: "#644bc4" };
 const ids = Object.keys(services);
 const label = (id) => '<i style="background:' + colors[id] + '"></i>' + services[id];
@@ -8,12 +8,6 @@ const count = (n) => (n == null ? "—" : n.toLocaleString("en-US"));
 const change = (a, b) => (a > 0 && b != null ? d3.format("+.1%")(b / a - 1) : "—");
 const date = (d) => new Date(d.month + "-01T00:00Z");
 const start = new Date("2025-01-05T00:00Z");
-
-async function load(file) {
-  const response = await fetch("../extracts/" + file);
-  if (!response.ok) throw Error(file);
-  return response.json();
-}
 
 function inset(geo) {
   const projection = d3.geoMercator().center([-73.989, 40.739]).scale(204000).translate([215, 215]);
@@ -44,21 +38,6 @@ function inset(geo) {
       .text(name);
   }
   el("inset").replaceChildren(svg.node());
-}
-
-function table(headers, rows) {
-  return (
-    "<table><thead><tr><th></th>" +
-    headers.map((h) => "<th>" + h + "</th>").join("") +
-    "</tr></thead><tbody>" +
-    rows
-      .map(
-        ([name, ...cells]) =>
-          '<tr><th scope="row">' + name + "</th>" + cells.map((c) => "<td>" + c + "</td>").join("") + "</tr>",
-      )
-      .join("") +
-    "</tbody></table>"
-  );
 }
 
 function summary(rows, last) {
@@ -294,28 +273,7 @@ async function init() {
   render();
   new ResizeObserver(render).observe(document.querySelector("main"));
   el("status").hidden = true;
-  const chapters = [...document.querySelectorAll(".chapters a")];
-  let current;
-  function trackChapter() {
-    // The final section can be shorter than the viewport.
-    const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
-    const active = atEnd
-      ? chapters.at(-1)
-      : chapters.findLast((link) => document.querySelector(link.hash).getBoundingClientRect().top <= 100);
-    if (active === current) return;
-    current?.removeAttribute("aria-current");
-    active?.setAttribute("aria-current", "location");
-    current = active;
-  }
-  window.addEventListener("scroll", trackChapter, { passive: true });
-  trackChapter();
-  if (chapters.some((link) => link.hash === location.hash)) {
-    document.querySelector(location.hash).scrollIntoView();
-  }
+  trackChapters();
 }
 
-init().catch((error) => {
-  document.querySelector("article").hidden = true;
-  el("status").textContent = "Couldn’t load the trip data or charts. Please reload, or return to Flag Drop.";
-  console.error(error);
-});
+init().catch(showLoadError);
