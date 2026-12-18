@@ -14,7 +14,7 @@
     --muted: #5d5f66;
     --rule: #e6e3dc;
     --yellow: #c98a00;
-    --green: #2f8f4e;
+    --green: #00856e;
     --ride-hail: #5b4bc4;
     --accent: #c98a00;
     color-scheme: light;
@@ -26,16 +26,16 @@
       --text: #ececef;
       --muted: #a3a5ad;
       --rule: #2c2e34;
-      --yellow: #f2b632;
-      --green: #5fc77e;
-      --ride-hail: #9d90ff;
+      --yellow: #cc901c;
+      --green: #2bb39a;
+      --ride-hail: #8f80f5;
       --accent: #f2b632;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
     --bg: #121316; --surface: #1a1b1f; --text: #ececef; --muted: #a3a5ad; --rule: #2c2e34;
-    --yellow: #f2b632; --green: #5fc77e; --ride-hail: #9d90ff; --accent: #f2b632; color-scheme: dark;
+    --yellow: #cc901c; --green: #2bb39a; --ride-hail: #8f80f5; --accent: #f2b632; color-scheme: dark;
   }
 
   * { box-sizing: border-box; }
@@ -55,9 +55,18 @@
   h1 { font-size: clamp(30px, 5vw, 46px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -.02em; }
   .lede { font-size: 18px; color: var(--muted); max-width: 680px; margin: 0 0 36px; }
   .lede strong { color: var(--text); font-weight: 600; }
-  .story { display:block; color:inherit; text-decoration:none; border-left:5px solid var(--accent);
-    padding:14px 18px; background:var(--surface); margin:0 0 32px; font-weight:650; }
-  .story:hover { text-decoration:underline; }
+  .visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .cards { display:grid; gap:16px; margin:0 0 32px; }
+  @media (min-width: 720px) { .cards { grid-template-columns:repeat(3, 1fr); } }
+  .card { display:flex; flex-direction:column; color:inherit; text-decoration:none; background:var(--surface);
+    border:1px solid var(--rule); border-top:4px solid var(--accent); border-radius:10px; padding:16px 18px; }
+  .card:hover h3 { text-decoration:underline; }
+  .card:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .card-number { font-size:13px; font-weight:650; letter-spacing:.08em; color:var(--accent); font-variant-numeric:tabular-nums; }
+  .card h3 { font-size:18px; line-height:1.25; margin:4px 0 8px; letter-spacing:-.01em; }
+  .card-finding { flex:1; margin:0 0 12px; font-size:15px; color:var(--muted); }
+  .card-thumb:not(:empty) { height:64px; }
+  .card-thumb svg { display:block; overflow:visible; }
 
   .stats {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
@@ -98,7 +107,27 @@
   <h1>Every New York taxi and ride-hail trip, since 2009</h1>
   <p class="lede" id="lede">Loading the numbers…</p>
 
-  <a class="story" href="/congestion/">Read the story · Congestion pricing, one year on →</a>
+  <section class="cards" aria-labelledby="stories">
+    <h2 id="stories" class="visually-hidden">Stories</h2>
+    <a class="card" href="/congestion/" data-story="congestion">
+      <span class="card-number">01</span>
+      <h3>Congestion pricing, one year on</h3>
+      <p class="card-finding"></p>
+      <div class="card-thumb" aria-hidden="true"></div>
+    </a>
+    <a class="card" href="/ride-hail/" data-story="ride_hail">
+      <span class="card-number">02</span>
+      <h3>The rise of ride-hail</h3>
+      <p class="card-finding"></p>
+      <div class="card-thumb" aria-hidden="true"></div>
+    </a>
+    <a class="card" href="/recovery/" data-story="recovery">
+      <span class="card-number">03</span>
+      <h3>COVID and recovery</h3>
+      <p class="card-finding"></p>
+      <div class="card-thumb" aria-hidden="true"></div>
+    </a>
+  </section>
   <section class="stats" id="stats" aria-label="Headline numbers"></section>
 
   <figure>
@@ -132,10 +161,11 @@
   </div>
 </main>
 
-<script>
+<script type="module">
+  import { appMultiple, finding, formatWholeChange, recoveryThumbnail, shareThumbnail, yellowDecline } from "./cards.mjs";
+
   const SERIES = { yellow: "Yellow taxi", green: "Green taxi", ride_hail: "Uber, Lyft and other apps" };
   const fmtInt = d3.format(",");
-  const fmtPct = d3.format(".0%");
 
   function cssVar(name) {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -150,23 +180,7 @@
   }
 
   function summarize(rows) {
-    const byYear = d3.rollup(rows, v => ({ trips: d3.sum(v, d => d.trips), months: new Set(v.map(d => d.month)).size }),
-      d => d.series, d => d.month.slice(0, 4));
-    const fullYears = s => [...byYear.get(s)].filter(([, v]) => v.months === 12).sort(([a], [b]) => a.localeCompare(b));
-
-    const yellowYears = fullYears("yellow");
-    const [peakYear, peak] = yellowYears.reduce((best, cur) => (cur[1].trips > best[1].trips ? cur : best));
-    const [lastYear, last] = yellowYears[yellowYears.length - 1];
-    const lastApps = byYear.get("ride_hail").get(lastYear);
-
-    const at = (month, series) => rows.find(d => d.month === month && d.series === series)?.trips;
-    return {
-      total: d3.sum(rows, d => d.trips),
-      peakYear, lastYear,
-      yellowChange: last.trips / peak.trips - 1,
-      appMultiple: lastApps && lastApps.months === 12 ? lastApps.trips / last.trips : null,
-      covidDrop: at("2020-04", "yellow") / at("2020-02", "yellow") - 1,
-    };
+    return { total: d3.sum(rows, d => d.trips), decline: yellowDecline(rows), apps: appMultiple(rows) };
   }
 
   function renderText(data, s) {
@@ -176,9 +190,8 @@
 
     const stats = [
       [humanCount(s.total), "trips analysed"],
-      [fmtPct(s.yellowChange).replace("-", "−"), `yellow taxi trips, ${s.peakYear} to ${s.lastYear}`],
-      s.appMultiple && [`${s.appMultiple.toFixed(1)}×`, `as many app trips as yellow taxi trips in ${s.lastYear}`],
-      [fmtPct(s.covidDrop).replace("-", "−"), "yellow taxi trips, February to April 2020"],
+      [formatWholeChange(s.decline.pct), `yellow taxi trips, ${s.decline.from} to ${s.decline.to}`],
+      s.apps && [`${s.apps.multiple.toFixed(1)}×`, `as many app trips as yellow taxi trips in ${s.apps.year}`],
     ].filter(Boolean);
     document.getElementById("stats").innerHTML = stats
       .map(([v, l]) => `<div class="stat"><div class="value">${v}</div><div class="label">${l}</div></div>`)
@@ -218,21 +231,97 @@
     el.replaceChildren(chart);
   }
 
-  fetch("extracts/monthly_trips.json")
-    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  const monthDate = d3.utcParse("%Y-%m");
+  const x = d => monthDate(d.month);
+
+  function thumbnail(el, marks, options = {}) {
+    el.replaceChildren(Plot.plot({
+      width: el.clientWidth, height: 64, margin: 4,
+      style: { background: "transparent", color: cssVar("--muted"), fontSize: "10px" },
+      x: { type: "utc", axis: null },
+      y: { axis: null },
+      ...options,
+      marks,
+    }));
+  }
+
+  const THUMBNAILS = {
+    congestion(el, card) {
+      thumbnail(el, [
+        Plot.ruleX([new Date(card.toll_start + "T00:00Z")], { stroke: cssVar("--muted"), strokeDasharray: "3,3" }),
+        Plot.line(card.thumbnail, { x, y: "trips", stroke: cssVar("--yellow"), strokeWidth: 2 }),
+      ]);
+    },
+    ride_hail(el, card) {
+      const { band, line } = shareThumbnail(card);
+      const color = cssVar("--ride-hail");
+      thumbnail(el, [
+        Plot.areaY(band, { x, y1: "low", y2: "high", fill: color, fillOpacity: 0.25 }),
+        Plot.line(line, { x, y: "low", stroke: color, strokeWidth: 2 }),
+      ], { y: { axis: null, domain: [0, 100] } });
+    },
+    recovery(el, card) {
+      const { points, breakAt } = recoveryThumbnail(card);
+      const breakMarks = breakAt ? [
+        Plot.ruleX([monthDate(breakAt)], { stroke: cssVar("--muted"), strokeDasharray: "2,3" }),
+        Plot.text([monthDate(breakAt)], {
+          x: d => d, frameAnchor: "top", textAnchor: "end", dx: -3, dy: -12,
+          text: () => "Yellow series break", fill: cssVar("--muted"),
+        }),
+      ] : [];
+      thumbnail(el, [
+        Plot.ruleY([100], { stroke: cssVar("--rule") }),
+        ...breakMarks,
+        Plot.line(points, { x, y: "index", z: "line", stroke: "service", strokeWidth: 2 }),
+      ], {
+        marginTop: breakAt ? 16 : 4,
+        color: { domain: ["ride_hail", "yellow"], range: [cssVar("--ride-hail"), cssVar("--yellow")] },
+      });
+    },
+  };
+
+  let cards = [];
+  function renderCards() {
+    for (const card of cards) {
+      const link = document.querySelector(`.card[data-story="${card.story}"]`);
+      link.querySelector(".card-finding").textContent = finding(card);
+      THUMBNAILS[card.story](link.querySelector(".card-thumb"), card);
+    }
+  }
+
+  let rows = null;
+  function redraw() {
+    if (rows) renderChart(rows);
+    renderCards();
+  }
+
+  function redrawOnResize(el) {
+    let pending, lastWidth = Math.round(el.clientWidth);
+    new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      if (w === lastWidth) return;
+      lastWidth = w;
+      clearTimeout(pending);
+      pending = setTimeout(redraw, 120);
+    }).observe(el);
+  }
+  redrawOnResize(document.getElementById("chart"));
+  redrawOnResize(document.querySelector(".cards"));
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+
+  function loadJson(path) {
+    return fetch(path).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+  }
+
+  loadJson("extracts/story_cards.json")
+    .then(data => { cards = data.rows; renderCards(); })
+    .catch(err => console.warn(`Story cards unavailable (${err.message}); the links still work.`));
+
+  loadJson("extracts/monthly_trips.json")
     .then(data => {
-      const rows = data.rows.map(d => ({ ...d, date: d3.utcParse("%Y-%m")(d.month) }));
+      rows = data.rows.map(d => ({ ...d, date: monthDate(d.month) }));
       renderText(data, summarize(rows));
       renderChart(rows);
-      let pending, lastWidth = document.getElementById("chart").clientWidth;
-      new ResizeObserver(([entry]) => {
-        const w = Math.round(entry.contentRect.width);
-        if (w === lastWidth) return;
-        lastWidth = w;
-        clearTimeout(pending);
-        pending = setTimeout(() => renderChart(rows), 120);
-      }).observe(document.getElementById("chart"));
-      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderChart(rows));
     })
     .catch(err => {
       document.getElementById("lede").innerHTML = `<span class="error">Couldn't load the data (${err.message}).</span>`;

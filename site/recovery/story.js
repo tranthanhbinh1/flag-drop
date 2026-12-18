@@ -1,3 +1,4 @@
+import { el, load, showLoadError, table, trackChapters } from "../shared/story.mjs";
 import {
   boroughs,
   breakAnchoredGeographies,
@@ -14,7 +15,6 @@ import {
   trough,
 } from "./metrics.mjs";
 
-const el = (id) => document.getElementById(id);
 const colors = { yellow: "#cc8500", green: "#00856e", ride_hail: "#644bc4" };
 const ids = Object.keys(services);
 const date = (month) => new Date(month + "-01T00:00Z");
@@ -22,27 +22,6 @@ const monthName = (month) => d3.utcFormat("%B %Y")(date(month));
 const shortMonth = (month) => d3.utcFormat("%b %Y")(date(month));
 const swatch = (id) => '<i style="background:' + colors[id] + '"></i>' + services[id];
 const chartStyle = { background: "transparent", fontSize: "12px" };
-
-async function load(file) {
-  const response = await fetch("../extracts/" + file);
-  if (!response.ok) throw Error(file);
-  return response.json();
-}
-
-function table(headers, rows) {
-  return (
-    "<table><thead><tr><th></th>" +
-    headers.map((h) => "<th>" + h + "</th>").join("") +
-    "</tr></thead><tbody>" +
-    rows
-      .map(
-        ([name, ...cells]) =>
-          '<tr><th scope="row">' + name + "</th>" + cells.map((c) => "<td>" + c + "</td>").join("") + "</tr>",
-      )
-      .join("") +
-    "</tbody></table>"
-  );
-}
 
 function prepare(extract) {
   const breakAt = breakMonth(extract.rows);
@@ -205,26 +184,6 @@ function render(data) {
   }
 }
 
-function trackChapters() {
-  const chapters = [...document.querySelectorAll(".chapters a")];
-  let current;
-  function update() {
-    const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1;
-    const active = atEnd
-      ? chapters.at(-1)
-      : chapters.findLast((link) => document.querySelector(link.hash).getBoundingClientRect().top <= 100);
-    if (active === current) return;
-    current?.removeAttribute("aria-current");
-    active?.setAttribute("aria-current", "location");
-    current = active;
-  }
-  window.addEventListener("scroll", update, { passive: true });
-  update();
-  if (chapters.some((link) => link.hash === location.hash)) {
-    document.querySelector(location.hash).scrollIntoView();
-  }
-}
-
 async function init() {
   const extract = await load("recovery_monthly.json");
   const data = prepare(extract);
@@ -247,8 +206,4 @@ async function init() {
   trackChapters();
 }
 
-init().catch((error) => {
-  document.querySelector("article").hidden = true;
-  el("status").textContent = "Couldn’t load the trip data or charts. Please reload, or return to Flag Drop.";
-  console.error(error);
-});
+init().catch(showLoadError);

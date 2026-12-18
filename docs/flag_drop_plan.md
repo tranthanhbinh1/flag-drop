@@ -1016,7 +1016,7 @@ geography, 2020 to the latest month, as defined in M4.0.
    - Limitations, including the January baseline note in M4.0.
 5. Release.
 
-Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
+Done 2026-12-18.
 - Steps 1–3 committed (`bb33629`, `037ac57`): `recovery_counts`, `daily_rate_index` and `recovery_index` in
   `ride_hail.py`; `recovery_monthly.json` (1,458 rows, 2020-01..2026-09) reconciled to `monthly_trips`;
   `make site-extracts ARGS="name.json ..."` rebuilds selected extracts only.
@@ -1033,6 +1033,16 @@ Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
 - Latest values (2026-09, citywide): ride-hail 105, yellow 58, green 10. Bronx and Brooklyn yellow stand at
   248 and 167 before the break (Flex Fare; see the M4.3 findings), so the page says "at or above 2019
   levels" for them instead of "still below".
+- Step 5, release. Merged to `main` in PR #8 (`c03588b`, page commit `849cc8c`). The dev preview was checked
+  first: files byte-identical to `849cc8c`, copy matching local. Production verified at
+  https://flag-drop.tranngocthanhbinh01.workers.dev/recovery/: the page, its four files,
+  `recovery_monthly.json`, `monthly_trips.json`, `/ride-hail/`, `/` and `/congestion/` return 200 and are
+  byte-identical to `main`; all 6 charts render with no console errors; no overflow at 320 or 768 px; the
+  81-row table opens with Enter; the lede reads 3% and 20% (2020-04) and 105, 58 and 10 (2026-09); the
+  standing note names May 2026 for the anchored values; `/ride-hail/` links to `/recovery/` in its header and
+  footer.
+- Left for later: shared story CSS and JS (M4.5), the header brand wrapping at 320 px on all three story
+  pages, the 2026-06 FHV car-service dip, and the vendor-volume Silver check.
 
 **Yellow series break at 2026-06 (investigated and decided 2026-12-18).** Vendor 1 stopped reporting most of
 its metered trips outside Manhattan from the 2026-06 file on. Our pipeline reproduces the raw file exactly.
@@ -1068,7 +1078,70 @@ affects the home page total.
 Follow-up: a Silver asset check on vendor volume (flag a vendor × borough × service month that moves more
 than 50% against its trailing mean). The pickup gate measures zone coverage, so it can't catch missing rows.
 
-**M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
+**M4.5 Home page story index (planned 2026-12-18).** Cards (number, title, one-line finding, thumbnail) above
+the citywide chart, plus three fixes found while planning:
+- The home stat "−73%, yellow taxi trips, 2011 to 2025" compares across the 2020 break, which story 2 never
+  does (story 2: −52%, 2011→2019).
+- The home stat "−96%, February to April 2020" publishes the COVID collapse in a second form; M4.0 gives
+  recovery figures to story 3 alone.
+- The home page's yellow #c98a00 and green #2f8f4e are the pair that failed colour-blind separation in M4.4
+  (ΔE 5.7 protan).
+
+Decisions (2026-12-18): cards read a new Python-built `story_cards.json`, not the story extracts; the home
+stats align with the stories; shared assets cover the three story pages only, and the home page keeps its own
+design system and dark mode.
+
+1. Shared story assets. Move the code copied across `/congestion/`, `/ride-hail/` and `/recovery/` into
+   `site/shared/story.css` (base styles) and `site/shared/story.mjs` (`load`, `table`, chapter tracking, the
+   load-error message). Each page keeps only its own styles and charts. Fix the header brand wrapping at
+   320 px in the shared stylesheet. Done when screenshots of all three pages at 320/375/768/1200 px match
+   pixel for pixel before and after, apart from the header fix, and the node tests pass.
+2. `story_cards.json`. Built in `site_data.py` from the same functions as the story extracts, never from new
+   SQL. Each story gets its headline values and a small thumbnail series:
+   - 01 congestion: yellow and ride-hail inbound change, 2024→2025; thumbnail: monthly inbound yellow trips
+     with the toll start.
+   - 02 ride-hail: the citywide share range in the first month (2015-01) and the latest value; thumbnail:
+     the citywide share, band then line.
+   - 03 recovery: the latest citywide index for ride-hail and yellow; thumbnail: both citywide index lines and
+     the line at 100.
+   pytest: builders on fixtures, and the committed cards agree with the committed story extracts value for
+   value. Registered in `EXTRACTS` and `tools/check_site_extracts.mjs`.
+3. Home cards. Three cards replace the single "Read the story" link, above the stats. Card wording and number
+   formatting move into `site/cards.mjs` with node tests; the home page's inline script imports it. Each card
+   is a plain link rendered in the HTML, so navigation works when the data fails to load: only the finding
+   and thumbnail need the extract. Thumbnails are small Plot charts using the home page's colour variables,
+   redrawn when the colour scheme changes.
+4. Home stats and palette. Yellow 2011→2019 (matching story 2) replaces 2011→2025; the COVID stat goes
+   (the story 3 card carries the collapse). Total trips and the 2025 app-to-yellow multiple stay. Home green
+   becomes #00856e, with a dark-mode variant checked by the palette validator against the dark background.
+5. Checks and release. Node tests in `make test-site`; Chrome at 320/375/768/1200 px in light and dark mode;
+   keyboard through the cards; with `story_cards.json` missing the cards still link and the rest of the page
+   loads; branch preview, then production verified and recorded here.
+
+Progress (2026-12-18):
+- Step 1 committed (`e75b109`): shared story CSS and JS; header brand fix at 320 px.
+- Step 2 committed (`8c6904c`): `congestion_card`, `ride_hail_card` and `recovery_card` in `site_data.py` take
+  the story extract payloads, never a connection, so the cards can't drift from the stories. pytest rebuilds
+  the cards from the committed extracts and compares them with the committed `story_cards.json`.
+- Step 3 committed (`585680d`, layout `d3125d1`): three card links in the HTML; finding and thumbnail from
+  `story_cards.json`. `site/cards.mjs` reuses the stories' `formatShare`, `formatIndex` and `breakMonth`. The
+  recovery thumbnail shows the 2026-06 yellow break as a gap and a dashed "Yellow series break" rule. The
+  recovery card carries yellow's April 2020 low (3% of 2019), so the collapse lives on card 03 alone. Cards
+  sit in one column or three, never two plus one.
+- Step 4 committed (`438c0d8`): yellow 2011→2019 (−52%) via story 2's `yellowChangePct`; `yellowFirstYear`
+  moves to `ride-hail/metrics.mjs`, shared by story 2 and the home page; the COVID stat is gone.
+  Palette, validator with all pairs: light green #00856e (protan ΔE 6.4 → 12.5). Dark mode needed more than
+  green: yellow #f2b632 (L 0.81) and ride-hail #9d90ff (L 0.71) were above the dark band's 0.70 ceiling, so
+  dark is now yellow #cc901c, green #2bb39a, ride-hail #8f80f5, every check passing (worst protan ΔE 13.6).
+  `--accent` stays #f2b632 for text. Light yellow #c98a00 keeps a contrast WARN (2.83:1, legend and hover
+  values as relief).
+- Step 5 checks: 34 Node tests and 407 pytest tests pass. Chrome over DevTools at 320/375/768/1200 px in
+  light and dark mode: no horizontal overflow, no console errors, three findings and thumbnails, three
+  stats, thumbnail colours match the scheme and redraw when it changes. Tab reaches the three cards in order
+  with a visible focus ring; Enter follows the link. With `story_cards.json` answering 404 the cards keep
+  their links and draw nothing, and the stats, chart and lede load. Branch preview at
+  https://develop-flag-drop.tranngocthanhbinh01.workers.dev/: every changed file byte-identical to `d3125d1`
+  and the same checks pass; story 2's lede unchanged.
 
 **M4.6 "How this is built" and public dbt docs.**
 - Page: architecture, lineage, data quality results and costs (§3).
@@ -1087,8 +1160,8 @@ than 50% against its trailing mean). The pickup gate measures zone coverage, so 
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
-| M4.4 Story 3 | Computation, extract and page built 2026-12-18; release next. |
-| M4.5 Home story index | To do |
+| M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
+| M4.5 Home story index | Steps 1–5 done 2026-12-18; branch preview verified; production pending. |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
 

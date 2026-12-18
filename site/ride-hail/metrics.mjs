@@ -3,6 +3,7 @@ export const geographies = ["citywide", ...boroughs];
 export const covidBreakYear = 2020;
 export const lastPreCovidYear = covidBreakYear - 1;
 export const handoverMonth = "2019-02";
+export const yellowFirstYear = 2011;
 
 export function era(year) {
   return year < covidBreakYear ? "before" : "after";
