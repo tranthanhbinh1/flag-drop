@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 const EXTRACTS = [
   "site/extracts/monthly_trips.json",
+  "site/extracts/ride_hail_yellow_annual.json",
+  "site/extracts/ride_hail_share_monthly.json",
   "site/extracts/congestion_monthly.json",
   "site/extracts/congestion_hourly.json",
   "site/extracts/congestion_zones.json",

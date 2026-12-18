@@ -3,7 +3,16 @@ from pathlib import Path
 
 import duckdb
 
-from flag_drop.ride_hail import SERIES, SPLIT_MONTH
+from flag_drop.ride_hail import (
+    SERIES,
+    SPLIT_MONTH,
+    YELLOW_FIRST_MONTH,
+    citywide_ride_hail,
+    coverage,
+    gates,
+    ride_hail_share_by_borough,
+    yellow_by_borough,
+)
 from flag_drop.utils.explore import connect
 
 SITE_EXTRACTS_DIR = Path(__file__).resolve().parents[2] / "site" / "extracts"
@@ -188,8 +197,97 @@ def congestion_zones(con: duckdb.DuckDBPyConnection) -> dict:
     return _payload("fct_trips_daily_zone", f"{BEFORE_YEAR}-01", f"{AFTER_YEAR}-12", columns, rows)
 
 
+CITYWIDE = "citywide"
+
+
+def _geography_order(row: tuple) -> tuple:
+    return row[0], row[1] != CITYWIDE, row[1]
+
+
+def ride_hail_yellow_annual(con: duckdb.DuckDBPyConnection) -> dict:
+    """Story 2.1 and 2.2: annual yellow pickups, citywide and by NYC borough, from YELLOW_FIRST_MONTH.
+
+    `usable` is the M4.0 rule at the published grain: all 12 months for citywide, the annual pickup gate for a
+    borough. Citywide counts every pickup, known zone or not, and is reconciled to the daily fact before writing.
+    """
+    citywide = {
+        period.year: (trips, months == 12)
+        for period, series, months, _, trips, _, _ in coverage(con, "year", since=YELLOW_FIRST_MONTH).fetchall()
+        if series == "yellow"
+    }
+    direct = dict(
+        con.execute(
+            """
+            select year(pickup_month), sum(trips)
+            from gold.fct_trips_daily_zone
+            where service = 'yellow' and pickup_month >= $since
+            group by 1
+            """,
+            {"since": YELLOW_FIRST_MONTH},
+        ).fetchall()
+    )
+    unreconciled = sorted(y for y in citywide.keys() | direct.keys() if citywide.get(y, (None,))[0] != direct.get(y))
+    if unreconciled:
+        raise ValueError(f"citywide yellow differs from gold.fct_trips_daily_zone in {unreconciled}")
+
+    usable_years = {
+        period.year: usable
+        for period, usable, _ in gates(con, "year", ("yellow",), since=YELLOW_FIRST_MONTH).fetchall()
+    }
+    boroughs = yellow_by_borough(con).fetchall()
+    for year, total in direct.items():
+        in_boroughs = sum(trips for y, _, trips in boroughs if y == year)
+        if in_boroughs > total:
+            raise ValueError(f"yellow borough trips exceed the citywide total in {year}")
+
+    rows = sorted(
+        [(year, CITYWIDE, trips, usable) for year, (trips, usable) in citywide.items()]
+        + [(year, borough, trips, usable_years.get(year, False)) for year, borough, trips in boroughs],
+        key=_geography_order,
+    )
+    last_month = con.execute(
+        "select strftime(max(pickup_month), '%Y-%m') from gold.fct_trips_daily_zone where service = 'yellow'"
+    ).fetchall()[0][0]
+    return _payload(
+        "fct_trips_daily_zone",
+        f"{YELLOW_FIRST_MONTH:%Y-%m}",
+        last_month,
+        ["year", "geography", "trips", "usable"],
+        rows,
+    )
+
+
+def ride_hail_share_monthly(con: duckdb.DuckDBPyConnection) -> dict:
+    """Story 2.3 and 2.4: ride-hail share of yellow + green + ride-hail trips, monthly.
+
+    Citywide from 2015 as a range (`*_low` counts classified app trips, `*_high` adds unidentified bases; they meet
+    from the handover), unusable only when a service month is missing. Boroughs from the handover, single values,
+    `usable` from the monthly pickup gate. Shares are null whenever a row is unusable (plan M4.0).
+    """
+    citywide = [
+        (f"{month:%Y-%m}", CITYWIDE, low, high, share_low, share_high, share_low is not None)
+        for month, low, high, share_low, share_high in citywide_ride_hail(con).fetchall()
+    ]
+    usable_months = {period: usable for period, usable, _ in gates(con, "month").fetchall()}
+    boroughs = []
+    for month, borough, ride_hail, _, share in ride_hail_share_by_borough(con).fetchall():
+        usable = usable_months.get(month, False)
+        published = share if usable else None
+        boroughs.append((f"{month:%Y-%m}", borough, ride_hail, ride_hail, published, published, usable))
+    rows = sorted(citywide + boroughs, key=_geography_order)
+    return _payload(
+        "fct_trips_daily_zone, fct_fhv_trips_monthly_classified",
+        rows[0][0] if rows else "",
+        rows[-1][0] if rows else "",
+        ["month", "geography", "ride_hail_low", "ride_hail_high", "share_low_pct", "share_high_pct", "usable"],
+        rows,
+    )
+
+
 EXTRACTS = {
     "monthly_trips.json": monthly_trips,
+    "ride_hail_yellow_annual.json": ride_hail_yellow_annual,
+    "ride_hail_share_monthly.json": ride_hail_share_monthly,
     "congestion_monthly.json": congestion_monthly,
     "congestion_hourly.json": congestion_hourly,
     "congestion_zones.json": congestion_zones,

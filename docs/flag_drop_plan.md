@@ -741,7 +741,10 @@ and a positive baseline. A measured zero in the comparison month gives an index 
 the 95% gate to both periods for borough comparisons.
 
 January 2019 ride-hail was verified in M4.2 (2026-12-17), so January recovery points are published like
-any other month. Describe unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
+any other month. The January baseline uses app trips only, a lower bound: unidentified bases added 9.3%
+on top. The app-only figure is still the better estimate. App trips run on smoothly into February's FHVHV
+(+4.85% a day, against +1.35% for yellow). Counting the unidentified bases as apps would instead show a
+4.1% step down at the handover, against a rising trend. Describe unrecovered volumes as "still below 2019 levels as of <latest comparable month>".
 
 **M4.1a Classification research (completed 2026-12-15).** Run the
 [notebook](../notebooks/fhv_base_classification.ipynb) with the project kernel to regenerate
@@ -860,7 +863,7 @@ The rise passes the M4.0 claim rule: the 2017 lower bound is above the 2015 uppe
 continuous: 2019-02's FHVHV share falls inside January 2019's range, which independently supports the
 seed classification.
 
-**M4.2 Reconcile, then switch the home page (planned 2026-12-17).** From 2015-01 to 2019-01 the ride-hail
+**M4.2 Reconcile, then switch the home page (done 2026-12-17).** From 2015-01 to 2019-01 the ride-hail
 line drops from all FHV trips to classified app trips (2015-01: 2.72M to 1.63M). Headline numbers don't
 change: the total includes every series, and the app-to-yellow multiple uses 2025, after the split.
 
@@ -898,8 +901,12 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
    from M4.0's story 3 rules and from M4.4.
 6. Decision log (done 2026-12-17). The 2026-12-04 and 2026-12-07 rules carry "Revised 2026-12-17" lines,
    and a new entry records app-only ride-hail with the unknown-base band.
-7. Release. `make site-extracts`, commit the extract, check the branch preview, merge, verify production,
-   and record it here.
+7. Release (done 2026-12-17). Extract committed in `985d81b`; branch preview checked; merged to `main`
+   in PR #6 (`a9a4bad`), Workers Builds and `check` passed. Production verified at
+   https://flag-drop.tranngocthanhbinh01.workers.dev/: `/`, `/congestion/` and the extracts return 200;
+   the page and `monthly_trips.json` are byte-identical to the commit (647 rows, 49 `unknown_base` months
+   2015-01..2019-01, total 4,412,927,908); the chart shows the band and the headline numbers are
+   unchanged (4.41 billion, −73%, 5.2×, −96%).
 
 **Verification, three layers (M4.2–M4.4).**
 - dbt: `app` + `other` + `unknown` = fhv trips in `fct_trips_daily_zone` per month and pickup zone,
@@ -912,9 +919,89 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
   keyboard use, visible error on a missing extract; a limitations section; branch preview, then
   production verified and recorded here.
 
-**M4.3 Story 2, "The rise of ride-hail".** The four analyses in M4.0, on the M3 page pattern.
+**Story pages, shared rules (planned 2026-12-17).** Story 2 ships first: its measures already exist in
+`ride_hail.py` and it explains the home page's new band. Story 3 follows.
+- Python computes every published value: counts, shares, ranges, the recovery index and a `usable` flag
+  from `gates()`. The page's `metrics.mjs` only selects rows, formats numbers and applies the claim rule.
+  This departs from M3, whose page divided raw sums, so the range and gate rules live in one language.
+  The M5 explorer reads the same values and flags.
+- Each page follows the M3 layout: `site/<story>/` with `index.html`, `story.js`, `story.css` and
+  `metrics.mjs`. It has a lede computed from the extracts, a methodology and limitations section, and links
+  to the other stories.
+- New extracts go into `site_data.EXTRACTS`, `tools/check_site_extracts.mjs` and
+  `test_every_extract_has_a_builder_and_a_deploy_check`. Each is reconciled to its source before writing.
+  A pytest on the committed files checks citywide totals against `monthly_trips.json`.
+- Release as in M4.2: Chrome at 320/375/768/1200 px and keyboard, a visible error on a missing extract,
+  `node --test` in `make test-site`, branch preview, then production verified and recorded here.
 
-**M4.4 Story 3, "COVID and recovery".** Recovery index by service and borough. May go before M4.3.
+**M4.3 Story 2, "The rise of ride-hail".** The four analyses in M4.0.
+1. Extracts. `ride_hail_yellow_annual.json`: year × geography (citywide and the five boroughs), trips,
+   and `usable` from the annual yellow gate. `ride_hail_share_monthly.json`: month × geography, ride-hail
+   low and high counts and shares, and `usable` from the monthly gate (citywide is always usable). The
+   citywide yellow total is reconciled to `fct_trips_daily_zone` before writing.
+2. pytest: builders on fixtures, plus committed-extract agreement with `monthly_trips.json` for citywide
+   yellow and ride-hail per month.
+3. `metrics.mjs` and node tests:
+   - the claim rule: a rise only when the later lower bound exceeds the earlier upper bound;
+   - percentage change split at 2020: 2011→2019 explained, 2019→2025 described, never 2011→2025;
+   - borough-months that fail the gate are skipped and shown as gaps.
+4. Page sections:
+   - Lede.
+   - Yellow 2011–2025, annual, with the 2020 break.
+   - Where yellow stopped going: borough small multiples, each panel on its own y-scale and labelled with
+     its 2011→2019 change, since Manhattan (155M yellow trips in 2013) and the Bronx (96,516) can't share
+     an axis.
+   - Citywide ride-hail share: the band until 2019-01, then a line.
+   - Ride-hail share by borough from 2019-02.
+   - Limitations: unidentified bases, the pickup gate, the May 2013 recording gap, Newark, and green
+     taxis. Green taxis started serving street hails outside Manhattan in August 2013, so part of
+     yellow's outer-borough decline after 2013 went to green, not to ride-hail.
+5. Release.
+
+Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
+- Steps 1–2 committed in `24821dd`.
+- Step 3: `site/ride-hail/metrics.mjs` and `tests/ride_hail.test.mjs` (13 tests, run by `make test-site`).
+  `shareDirection` returns `rise`, `fall` or `null`: a fall mirrors the rise rule, touching ranges and
+  gated points give `null`. `yellowChangePct` throws on a change from before 2019 to 2020 or later.
+- Step 4: the page at `/ride-hail/`, checked in Chrome at 375 and 1200 px. Every figure, the lede
+  included, comes from the extracts. Borough share panels share one 0–100% scale; the yellow panels each
+  have their own. The yellow line breaks at 2020. The yellow colour is below 3:1 contrast on the
+  background, so a "Show the numbers" table holds the annual counts.
+- Not linked to story 3 yet; add the link when M4.4 ships.
+
+Findings while writing the page (2026-12-18), from `monthly_trips.json`, Gold and yellow Silver:
+- The citywide share peaks at 94.1% in April 2020 because yellow fell faster than apps (−97% and −80%
+  against April 2019), not because apps grew. The page says so in one sentence, which appears only while
+  the peak month falls in 2020, and gives only the share. The percentage changes belong to story 3.
+- Bronx yellow (about 0.2% of citywide yellow) follows how trips were booked, not street-hail demand,
+  and the page's limitations say so:
+  - 2020–21: vendor 2's Bronx pickups stayed at 10–14k a month while its citywide trips fell 97%, then
+    dropped to about 1.3k a month by early 2022. That is why Bronx 2020 (146,435) is close to 2019
+    (174,796), and it also inflates the 2019 endpoint of the Bronx 2011→2019 change (Bronx yellow rose
+    90% from 2017 to 2019).
+  - 2024–25: Flex Fare (`payment_type = 0`) Bronx pickups rose from about 300 a month in mid-2023 to
+    26,473 in March 2025; metered pickups went from about 4.8k to 8k. The steps in 2024-03 and
+    2025-02/03 are Flex Fare. The growth is spread across zones (top zone 8.9% in 2025, similar to 2019).
+- Open, blocks M4.4: from 2026-05 to 2026-06, vendor 1's metered yellow pickups fell 99% in the Bronx
+  (21,884 to 317), 96% in Brooklyn, 36% in Queens and 16% in Manhattan, while vendor 2 and Flex Fare
+  barely moved. 2026 is outside story 2's yellow window, but the drop raises borough ride-hail shares from
+  2026-06 (Bronx 99.2% in 2026-09) and will reach the borough recovery index. Find the cause (raw files,
+  Silver flags, or a real change) before building M4.4.
+
+**M4.4 Story 3, "COVID and recovery".** Recovery index by service (yellow, green, ride-hail) and
+geography, 2020 to the latest month, as defined in M4.0.
+1. Computation. `recovery_index(con)` builds on `ride_hail.SERIES` and `gates()`. Borough rows need the
+   gate to pass both in the month and in its 2019 baseline.
+2. pytest. Feb 2020 and Feb 2024 have 29 days against 28 in Feb 2019. A measured zero gives an index of 0;
+   a missing month, a zero baseline or a gated borough-month gives null.
+3. Extract. `recovery_monthly.json`, about 1.5k rows. Citywide trips must equal `monthly_trips.json`.
+4. Page sections:
+   - Lede: the April 2020 collapse and the latest index by service.
+   - Citywide recovery curves, with a reference line at 100.
+   - Borough small multiples.
+   - "Still below 2019 levels as of <latest month>".
+   - Limitations, including the January baseline note in M4.0.
+5. Release.
 
 **M4.5 Home page story index.** Cards (title, one-line finding, thumbnail) above the citywide chart.
 
@@ -933,9 +1020,9 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
 | M4.1a Classification research | Done 2026-12-15. Silver notebook, evidence tables and tested historical seed. |
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
-| M4.2 Home page switch | Steps 1–6 done 2026-12-17; release (step 7) pending. |
-| M4.3 Story 2 | To do |
-| M4.4 Story 3 | To do |
+| M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
+| M4.3 Story 2 | Extracts, tests, metrics and page built 2026-12-18; release next. |
+| M4.4 Story 3 | Planned 2026-12-17; after M4.3. Blocked on the 2026-06 vendor 1 drop (M4.3 findings). |
 | M4.5 Home story index | To do |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
