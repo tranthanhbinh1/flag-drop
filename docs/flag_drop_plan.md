@@ -1016,7 +1016,7 @@ geography, 2020 to the latest month, as defined in M4.0.
    - Limitations, including the January baseline note in M4.0.
 5. Release.
 
-Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
+Done 2026-12-18.
 - Steps 1–3 committed (`bb33629`, `037ac57`): `recovery_counts`, `daily_rate_index` and `recovery_index` in
   `ride_hail.py`; `recovery_monthly.json` (1,458 rows, 2020-01..2026-09) reconciled to `monthly_trips`;
   `make site-extracts ARGS="name.json ..."` rebuilds selected extracts only.
@@ -1033,6 +1033,16 @@ Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
 - Latest values (2026-09, citywide): ride-hail 105, yellow 58, green 10. Bronx and Brooklyn yellow stand at
   248 and 167 before the break (Flex Fare; see the M4.3 findings), so the page says "at or above 2019
   levels" for them instead of "still below".
+- Step 5, release. Merged to `main` in PR #8 (`c03588b`, page commit `849cc8c`). The dev preview was checked
+  first: files byte-identical to `849cc8c`, copy matching local. Production verified at
+  https://flag-drop.tranngocthanhbinh01.workers.dev/recovery/: the page, its four files,
+  `recovery_monthly.json`, `monthly_trips.json`, `/ride-hail/`, `/` and `/congestion/` return 200 and are
+  byte-identical to `main`; all 6 charts render with no console errors; no overflow at 320 or 768 px; the
+  81-row table opens with Enter; the lede reads 3% and 20% (2020-04) and 105, 58 and 10 (2026-09); the
+  standing note names May 2026 for the anchored values; `/ride-hail/` links to `/recovery/` in its header and
+  footer.
+- Left for later: shared story CSS and JS (M4.5), the header brand wrapping at 320 px on all three story
+  pages, the 2026-06 FHV car-service dip, and the vendor-volume Silver check.
 
 **Yellow series break at 2026-06 (investigated and decided 2026-12-18).** Vendor 1 stopped reporting most of
 its metered trips outside Manhattan from the 2026-06 file on. Our pipeline reproduces the raw file exactly.
@@ -1087,8 +1097,8 @@ than 50% against its trailing mean). The pickup gate measures zone coverage, so 
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
-| M4.4 Story 3 | Computation, extract and page built 2026-12-18; release next. |
-| M4.5 Home story index | To do |
+| M4.4 Story 3 | Done 2026-12-18. Live at `/recovery/` (PR #8). |
+| M4.5 Home story index | To do; next. |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
 
