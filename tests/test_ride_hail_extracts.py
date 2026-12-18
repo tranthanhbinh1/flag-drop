@@ -211,20 +211,20 @@ JAN19, FEB19, JAN20, FEB20 = date(2019, 1, 1), date(2019, 2, 1), date(2020, 1, 1
 def recovery() -> duckdb.DuckDBPyConnection:
     return catalog(
         daily=[
-            (JAN19, QUEENS, "yellow", 31),
-            (JAN19, QUEENS, "green", 31),
-            (JAN19, QUEENS, "fhv", 62),
-            (FEB19, QUEENS, "yellow", 28),
-            (FEB19, QUEENS, "green", 28),
-            (FEB19, QUEENS, "fhvhv", 56),
-            (JAN20, QUEENS, "yellow", 62),
-            (JAN20, QUEENS, "green", 31),
-            (JAN20, QUEENS, "fhvhv", 31),
-            (FEB20, QUEENS, "yellow", 29),
-            (FEB20, BRONX, "green", 29),
-            (FEB20, QUEENS, "fhvhv", 29),
+            (JAN19, QUEENS, "yellow", 3100),
+            (JAN19, QUEENS, "green", 3100),
+            (JAN19, QUEENS, "fhv", 6200),
+            (FEB19, QUEENS, "yellow", 2800),
+            (FEB19, QUEENS, "green", 2800),
+            (FEB19, QUEENS, "fhvhv", 5600),
+            (JAN20, QUEENS, "yellow", 6200),
+            (JAN20, QUEENS, "green", 3100),
+            (JAN20, QUEENS, "fhvhv", 3100),
+            (FEB20, QUEENS, "yellow", 2900),
+            (FEB20, BRONX, "green", 2900),
+            (FEB20, QUEENS, "fhvhv", 2900),
         ],
-        classified=[(JAN19, QUEENS, "app", 62)],
+        classified=[(JAN19, QUEENS, "app", 6200)],
     )
 
 

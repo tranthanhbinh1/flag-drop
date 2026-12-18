@@ -738,7 +738,9 @@ geography, divide monthly trips by calendar days in the month,
 including leap days. Divide this daily rate by the daily rate for the same calendar month in 2019
 and multiply by 100. An index of 100 means equal daily volume. Require usable data in both periods
 and a positive baseline. A measured zero in the comparison month gives an index of zero. Apply
-the 95% gate to both periods for borough comparisons.
+the 95% gate to both periods for borough comparisons, each service on its own pickup coverage. A borough index
+also needs at least 1,000 trips in its 2019 baseline month (added 2026-12-18): only Staten Island's yellow and
+green taxis fall short (about 150–400 trips a month), and they are not published.
 
 January 2019 ride-hail was verified in M4.2 (2026-12-17), so January recovery points are published like
 any other month. The January baseline uses app trips only, a lower bound: unidentified bases added 9.3%
@@ -1014,6 +1016,24 @@ geography, 2020 to the latest month, as defined in M4.0.
    - Limitations, including the January baseline note in M4.0.
 5. Release.
 
+Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
+- Steps 1–3 committed (`bb33629`, `037ac57`): `recovery_counts`, `daily_rate_index` and `recovery_index` in
+  `ride_hail.py`; `recovery_monthly.json` (1,458 rows, 2020-01..2026-09) reconciled to `monthly_trips`;
+  `make site-extracts ARGS="name.json ..."` rebuilds selected extracts only.
+- Baseline floor: `MIN_BASELINE_TRIPS = 1000` nulls 162 rows, Staten Island yellow and green in every month.
+- Step 4: the page at `/recovery/`. Citywide curves with a dashed line at 100, end labels, and the yellow
+  break drawn as a gap and a dotted rule; borough small multiples on one shared scale; a "Where trips stand"
+  table and sentences built from `claimPoint`, with Bronx and Brooklyn yellow anchored on 2026-05 and marked
+  †. Services use yellow #cc8500, green #00856e and ride-hail #644bc4; the palette passes every pair for
+  colour-blind separation (green #2f8f4e failed against yellow, ΔE 5.7 protan). Values within 0.5 of 100
+  show one decimal so a rounded "100" never sits beside "still below".
+- Checks: 22 Node tests and 401 pytest tests pass; Chrome at 320/375/768/1200 px with no overflow; the
+  81-row numbers table opens from the keyboard; a missing extract shows the error; no console errors.
+- Story 2 now links to story 3 in its header and footer.
+- Latest values (2026-09, citywide): ride-hail 105, yellow 58, green 10. Bronx and Brooklyn yellow stand at
+  248 and 167 before the break (Flex Fare; see the M4.3 findings), so the page says "at or above 2019
+  levels" for them instead of "still below".
+
 **Yellow series break at 2026-06 (investigated and decided 2026-12-18).** Vendor 1 stopped reporting most of
 its metered trips outside Manhattan from the 2026-06 file on. Our pipeline reproduces the raw file exactly.
 - Raw files: vendor 1 rows fell from 805,221 (2026-05) to 613,145 (2026-06) and 595,928 (2026-07); its
@@ -1067,7 +1087,7 @@ than 50% against its trailing mean). The pickup gate measures zone coverage, so 
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
 | M4.3 Story 2 | Done 2026-12-18. Live at `/ride-hail/` (PR #7). |
-| M4.4 Story 3 | Planned 2026-12-17; next. 2026-06 yellow series break decided 2026-12-18. |
+| M4.4 Story 3 | Computation, extract and page built 2026-12-18; release next. |
 | M4.5 Home story index | To do |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
@@ -1360,3 +1380,11 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   kept after it, a limitations note, and Bronx and Brooklyn yellow claims anchored on the last month before
   the break. Rejected: cutting Bronx and Brooklyn yellow at 2026-05 (loses four months of valid citywide and
   Manhattan data), and publishing unmarked (shows a decline the records can't support).
+- **2026-12-18 — Story 3 borough indexes need 1,000 trips in the 2019 baseline month.** Staten Island's yellow
+  and green taxis made about 150–400 trips a month in 2019, so a few dozen trips swung their index by tens of
+  points (green reached 237 off near-zero counts). Every other service and borough has at least 11,000. The
+  floor lives in Python (`MIN_BASELINE_TRIPS`), so the extract and the M5 explorer carry it. Story 2's
+  1,000-trip floor was dropped because it changed nothing there; here it removes only these two series.
+  Rejected: publishing with a note (noisy lines on the page) and hiding them in the page only (the rule
+  would live in JS, not in the extract). Same day: the borough gate checks each service's own coverage,
+  not all three services, because each index depends only on its own service.

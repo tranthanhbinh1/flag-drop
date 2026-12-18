@@ -150,25 +150,25 @@ JAN19, FEB19, JAN20, FEB20, FEB24 = (
 def recovery():
     return catalog(
         daily=[
-            (JAN19, QUEENS, "yellow", 310),
-            (JAN19, QUEENS, "green", 31),
-            (JAN19, 264, "green", 31),
-            (FEB19, QUEENS, "yellow", 280),
-            (FEB19, QUEENS, "green", 28),
-            (FEB19, QUEENS, "fhvhv", 560),
-            (JAN20, QUEENS, "yellow", 310),
-            (JAN20, 264, "yellow", 100),
-            (JAN20, QUEENS, "green", 31),
-            (JAN20, QUEENS, "fhvhv", 310),
-            (FEB20, QUEENS, "yellow", 290),
-            (FEB20, BRONX, "yellow", 29),
+            (JAN19, QUEENS, "yellow", 31000),
+            (JAN19, QUEENS, "green", 3100),
+            (JAN19, 264, "green", 3100),
+            (FEB19, QUEENS, "yellow", 28000),
+            (FEB19, QUEENS, "green", 2800),
+            (FEB19, QUEENS, "fhvhv", 56000),
+            (JAN20, QUEENS, "yellow", 31000),
+            (JAN20, 264, "yellow", 10000),
+            (JAN20, QUEENS, "green", 3100),
+            (JAN20, QUEENS, "fhvhv", 31000),
+            (FEB20, QUEENS, "yellow", 29000),
+            (FEB20, BRONX, "yellow", 2900),
             (FEB20, QUEENS, "green", 0),
-            (FEB20, BRONX, "green", 29),
-            (FEB20, QUEENS, "fhvhv", 290),
-            (FEB24, QUEENS, "yellow", 145),
-            (FEB24, QUEENS, "fhvhv", 290),
+            (FEB20, BRONX, "green", 2900),
+            (FEB20, QUEENS, "fhvhv", 29000),
+            (FEB24, QUEENS, "yellow", 14500),
+            (FEB24, QUEENS, "fhvhv", 29000),
         ],
-        classified=[(JAN19, QUEENS, "app", 310), (JAN19, BRONX, "unknown", 50)],
+        classified=[(JAN19, QUEENS, "app", 31000), (JAN19, BRONX, "unknown", 5000)],
     )
 
 
@@ -190,10 +190,10 @@ def test_daily_rate_index_keeps_a_measured_zero_and_nulls_what_it_cannot_compare
 
 def test_recovery_counts_null_a_missing_service_month_and_zero_an_empty_borough(recovery):
     rows = {(r[0], r[1], r[2]): r[3:] for r in recovery_counts(recovery).fetchall()}
-    assert rows[FEB24, "green", "citywide"] == (None, 29, 28, 28)
+    assert rows[FEB24, "green", "citywide"] == (None, 29, 2800, 28)
     assert rows[FEB20, "app", "Bronx"] == (0, 29, 0, 28)
-    assert rows[FEB20, "yellow", "citywide"] == (319, 29, 280, 28)
-    assert rows[JAN20, "app", "citywide"] == (310, 31, 310, 31)
+    assert rows[FEB20, "yellow", "citywide"] == (31900, 29, 28000, 28)
+    assert rows[JAN20, "app", "citywide"] == (31000, 31, 31000, 31)
 
 
 def test_recovery_index_counts_leap_days_and_measured_zeros(recovery):
@@ -234,3 +234,20 @@ def test_series_break_marks_yellow_in_the_break_month_only():
     )
     flagged = {(r["month"], r["service"], r["geography"]) for r in recovery_index(con) if r["series_break"]}
     assert flagged == {(june, "yellow", "citywide"), (june, "yellow", "Queens"), (june, "yellow", "Bronx")}
+
+
+def test_borough_rows_need_a_baseline_month_of_at_least_1000_trips():
+    con = catalog(
+        daily=[
+            (FEB19, QUEENS, "yellow", 999),
+            (FEB19, BRONX, "yellow", 1000),
+            (FEB20, QUEENS, "yellow", 999),
+            (FEB20, BRONX, "yellow", 1000),
+        ],
+        classified=[],
+    )
+    rows = recovery_index(con)
+    queens = recovery_row(rows, FEB20, "yellow", "Queens")
+    assert (queens["usable"], queens["index"]) == (False, None)
+    assert recovery_row(rows, FEB20, "yellow", "Bronx")["index"] == pytest.approx(100 * 28 / 29)
+    assert recovery_row(rows, FEB20, "yellow", "citywide")["index"] == pytest.approx(100 * 28 / 29)

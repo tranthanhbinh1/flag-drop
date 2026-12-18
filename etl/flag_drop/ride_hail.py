@@ -22,6 +22,7 @@ PARTICIPANTS = ("yellow", "green", "app")
 RECOVERY_FIRST_MONTH = date(2020, 1, 1)
 BASELINE_YEAR = 2019
 YELLOW_SERIES_BREAK = date(2026, 6, 1)
+MIN_BASELINE_TRIPS = 1000
 PUBLISHED_SERVICE = {"yellow": "yellow", "green": "green", "app": "ride_hail"}
 NOTEBOOK_TABLES = Path(__file__).resolve().parents[2] / "notebooks" / "fhv_review"
 
@@ -314,8 +315,9 @@ def daily_rate_index(trips: int | None, days: int, baseline_trips: int | None, b
 
 def recovery_index(con: duckdb.DuckDBPyConnection) -> list[dict]:
     """Story 3 rows: month x published service x geography. Citywide rows are always `usable`; a borough row is
-    usable only when the service's own pickup gate passes in the month and in its baseline month, and its
-    `index` is null otherwise. `series_break` marks the first yellow month after the 2026-06 reporting change."""
+    usable only when the service's own pickup gate passes in the month and in its baseline month and the
+    baseline month has at least MIN_BASELINE_TRIPS trips; its `index` is null otherwise. `series_break` marks the
+    first yellow month after the 2026-06 reporting change."""
     usable = {
         (series, period): passes
         for series in PUBLISHED_SERVICE
@@ -325,7 +327,9 @@ def recovery_index(con: duckdb.DuckDBPyConnection) -> list[dict]:
     for month, series, geography, trips, days, baseline_trips, baseline_days in recovery_counts(con).fetchall():
         baseline_month = date(BASELINE_YEAR, month.month, 1)
         gated = geography == "citywide" or (
-            usable.get((series, month), False) and usable.get((series, baseline_month), False)
+            usable.get((series, month), False)
+            and usable.get((series, baseline_month), False)
+            and (baseline_trips or 0) >= MIN_BASELINE_TRIPS
         )
         rows.append(
             {

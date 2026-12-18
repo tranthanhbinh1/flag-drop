@@ -52,7 +52,7 @@ test: ## Run pytest
 	uv run --frozen pytest -q
 
 test-site: ## Run the story pages' calculation tests (Node's built-in runner, no dependencies)
-	node --test tests/congestion.test.mjs tests/ride_hail.test.mjs
+	node --test tests/congestion.test.mjs tests/ride_hail.test.mjs tests/recovery.test.mjs
 
 lint: ## Run all pre-commit hooks (ruff, pyrefly, ...) on every file
 	uv run --frozen pre-commit run --all-files
