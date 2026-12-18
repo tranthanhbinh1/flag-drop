@@ -36,8 +36,8 @@ defs: ## Check that the Dagster definitions load (parses dbt first: gold assets 
 dbt: ## Run dbt in etl/dbt with the repo .env, e.g. make dbt ARGS="build -s staging"
 	cd etl/dbt && uv run --frozen --env-file ../../.env dbt $(ARGS) --profiles-dir .
 
-site-extracts: ## Export the site's published data extracts from Gold to site/extracts/ (commit the result)
-	uv run --frozen --env-file .env python -m flag_drop.site_data
+site-extracts: ## Export site extracts from Gold to site/extracts/ (commit the result); ARGS="name.json ..." for some
+	uv run --frozen --env-file .env python -m flag_drop.site_data $(ARGS)
 
 ride-hail-check: ## Compare the M4.1c ride-hail measurements from Gold with the M4.1a notebook tables
 	uv run --frozen --env-file .env python -m flag_drop.ride_hail
@@ -52,7 +52,7 @@ test: ## Run pytest
 	uv run --frozen pytest -q
 
 test-site: ## Run the story pages' calculation tests (Node's built-in runner, no dependencies)
-	node --test tests/congestion.test.mjs tests/ride_hail.test.mjs
+	node --test tests/congestion.test.mjs tests/ride_hail.test.mjs tests/recovery.test.mjs
 
 lint: ## Run all pre-commit hooks (ruff, pyrefly, ...) on every file
 	uv run --frozen pre-commit run --all-files

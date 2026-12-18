@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>COVID and recovery · Flag Drop</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath fill='%23ffbc15' d='M2 3h23l-5 7 5 7H5v12H2z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="story.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/dist/plot.umd.min.js"></script>
+    <script type="module" src="story.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/" class="brand"
+        ><svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true">
+          <path d="M2 3h23l-5 7 5 7H2" fill="#ffbc15" />
+          <path d="M2 1v28" stroke="currentColor" stroke-width="3" /></svg
+        >Flag Drop</a
+      >
+      <nav><a href="/ride-hail/">The rise of ride-hail</a><a href="#notes">Methodology</a></nav>
+    </header>
+    <main>
+      <p id="status" role="status">Loading trip records…</p>
+      <article hidden>
+        <div class="hero">
+          <div>
+            <div class="tag">NYC trip stories &nbsp; / &nbsp; 03</div>
+            <h1>COVID and<br />recovery</h1>
+            <p class="intro" id="lede"></p>
+            <div id="totals"></div>
+            <small id="totals-note"></small>
+          </div>
+        </div>
+
+        <nav class="chapters" aria-label="Story sections">
+          <a href="#citywide">Citywide</a><a href="#boroughs">Boroughs</a><a href="#standing">Today</a>
+          <a href="#notes">Notes</a>
+        </nav>
+
+        <section id="citywide" class="spread">
+          <div>
+            <div class="tag">01 / Citywide</div>
+            <h2>Back to 2019?</h2>
+            <p>
+              Each line compares a month’s trips per day with the same month in 2019. At 100, a service carries as
+              many trips a day as it did before the pandemic.
+            </p>
+            <p class="finding" id="citywide-finding"></p>
+          </div>
+          <div>
+            <h3>Daily trips as a share of the same month in 2019</h3>
+            <div class="legend" id="legend"></div>
+            <div
+              id="citywide-chart"
+              role="img"
+              aria-label="Recovery index by service, citywide, from January 2020, with a reference line at 2019 levels"
+            ></div>
+            <small id="break-caption"></small>
+            <details>
+              <summary>Show the numbers</summary>
+              <div id="citywide-table" class="numbers"></div>
+            </details>
+          </div>
+        </section>
+
+        <section id="boroughs">
+          <div class="tag">02 / Geography</div>
+          <h2>Recovery by borough</h2>
+          <p>
+            The same index by pickup borough. All panels share one scale, so a line above 100 in one borough can
+            be compared with any other.
+          </p>
+          <div class="legend" id="borough-legend"></div>
+          <div id="borough-charts" class="multiples"></div>
+          <small>
+            Staten Island’s yellow and green taxis aren’t shown: they made fewer than 1,000 trips a month in 2019.
+          </small>
+        </section>
+
+        <section id="standing" class="spread">
+          <div>
+            <div class="tag">03 / Today</div>
+            <h2>Where trips stand</h2>
+            <p id="standing-text"></p>
+          </div>
+          <div>
+            <h3>Latest index, by service and borough</h3>
+            <div id="standing-table" class="numbers"></div>
+            <small id="standing-note"></small>
+          </div>
+        </section>
+
+        <section id="notes" class="spread">
+          <div>
+            <h2>Methodology</h2>
+            <p id="coverage"></p>
+            <p>
+              The index divides a month’s trips per day by the trips per day in the same calendar month of 2019,
+              times 100. Using daily rates keeps leap-year Februaries comparable.
+            </p>
+          </div>
+          <div>
+            <details>
+              <summary>The January 2019 ride-hail baseline</summary>
+              <p>
+                The city began publishing app trips separately in February 2019. January’s baseline counts trips
+                from dispatch bases we matched to app licences, so it is a lower bound: bases we couldn’t identify
+                added another 9.3%. App trips run on smoothly into February’s published figures, so we use the
+                matched count.
+              </p>
+            </details>
+            <details>
+              <summary>The June 2026 break in yellow taxi data</summary>
+              <p>
+                From June 2026, one yellow taxi vendor reports far fewer metered trips outside Manhattan. Yellow
+                figures before and after that month can’t be compared directly, so the yellow lines break there.
+                The change mostly affects the Bronx and Brooklyn; for them, we describe the last month before the
+                break.
+              </p>
+            </details>
+            <details>
+              <summary>Why Bronx and Brooklyn yellow taxis are above 2019</summary>
+              <p>
+                Most of the growth comes from Flex Fare trips booked in an app at a fixed price, the majority
+                through Uber, not from street hails. Yellow taxis made few trips in these boroughs in 2019, so this
+                new channel lifts the index well above 100. Bronx yellow trips also stayed close to 2019 levels in
+                2020 and 2021 because one vendor’s Bronx trips held steady while its trips elsewhere collapsed.
+              </p>
+            </details>
+            <details>
+              <summary>Small counts in Staten Island</summary>
+              <p>
+                An index needs at least 1,000 trips in its 2019 month. Staten Island’s yellow and green taxis fall
+                short, so a few dozen trips would swing their index by tens of points.
+              </p>
+            </details>
+            <details>
+              <summary>Which pickups count in a borough</summary>
+              <p>
+                Borough figures need at least 95% of a service’s pickups to have a known zone, both in the month
+                and in its 2019 baseline. Trips without a known zone and pickups at Newark Airport count citywide
+                only.
+              </p>
+            </details>
+          </div>
+          <footer>
+            <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC TLC trip records ↗</a>
+            · <a href="/ride-hail/">The rise of ride-hail</a> ·
+            <a href="/congestion/">Congestion pricing, one year on</a> · <a href="/">Back to Flag Drop</a>
+          </footer>
+        </section>
+      </article>
+      <noscript>Enable JavaScript to view the story.</noscript>
+    </main>
+  </body>
+</html>

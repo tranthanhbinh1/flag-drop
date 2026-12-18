@@ -1,15 +1,18 @@
 import json
+import sys
 from pathlib import Path
 
 import duckdb
 
 from flag_drop.ride_hail import (
+    PUBLISHED_SERVICE,
     SERIES,
     SPLIT_MONTH,
     YELLOW_FIRST_MONTH,
     citywide_ride_hail,
     coverage,
     gates,
+    recovery_index,
     ride_hail_share_by_borough,
     yellow_by_borough,
 )
@@ -284,10 +287,44 @@ def ride_hail_share_monthly(con: duckdb.DuckDBPyConnection) -> dict:
     )
 
 
+SERVICE_ORDER = list(PUBLISHED_SERVICE.values())
+
+
+def recovery_monthly(con: duckdb.DuckDBPyConnection) -> dict:
+    """Story 3: the recovery index by month, service (yellow, green, ride_hail) and geography (plan M4.0, M4.4).
+
+    `index` is null where the month can't be compared or a borough fails its own service's gate in the month or
+    its 2019 baseline; `series_break` marks the first yellow month after the 2026-06 reporting change. Citywide
+    trips are reconciled to `monthly_trips` per month and service before writing.
+    """
+    expected = {(r["month"], r["series"]): r["trips"] for r in monthly_trips(con)["rows"]}
+    rows = [{**r, "month": f"{r['month']:%Y-%m}"} for r in recovery_index(con)]
+    unreconciled = sorted(
+        f"{r['month']} {r['service']}"
+        for r in rows
+        if r["geography"] == CITYWIDE and r["trips"] != expected.get((r["month"], r["service"]))
+    )
+    if unreconciled:
+        raise ValueError(f"recovery citywide trips differ from monthly_trips in {', '.join(unreconciled)}")
+    columns = ["month", "service", "geography", "trips", "index", "usable", "series_break"]
+    ordered = sorted(
+        (tuple(r[c] for c in columns) for r in rows),
+        key=lambda row: (row[0], SERVICE_ORDER.index(row[1]), row[2] != CITYWIDE, row[2]),
+    )
+    return _payload(
+        "fct_trips_daily_zone, fct_fhv_trips_monthly_classified",
+        ordered[0][0] if ordered else "",
+        ordered[-1][0] if ordered else "",
+        columns,
+        ordered,
+    )
+
+
 EXTRACTS = {
     "monthly_trips.json": monthly_trips,
     "ride_hail_yellow_annual.json": ride_hail_yellow_annual,
     "ride_hail_share_monthly.json": ride_hail_share_monthly,
+    "recovery_monthly.json": recovery_monthly,
     "congestion_monthly.json": congestion_monthly,
     "congestion_hourly.json": congestion_hourly,
     "congestion_zones.json": congestion_zones,
@@ -301,10 +338,13 @@ def write_json(payload: dict, path: Path) -> None:
     path.write_text(f'{head},\n  "rows": [\n    {rows}\n  ]\n}}\n')
 
 
-def main() -> None:
+def main(names: list[str]) -> None:
+    unknown = sorted(set(names) - EXTRACTS.keys())
+    if unknown:
+        raise SystemExit(f"unknown extracts {unknown}; choose from {sorted(EXTRACTS)}")
     con = connect(verbose=False)
-    for name, build in EXTRACTS.items():
-        payload = build(con)
+    for name in names or EXTRACTS:
+        payload = EXTRACTS[name](con)
         path = SITE_EXTRACTS_DIR / name
         write_json(payload, path)
         span = f"{payload['first_month']}..{payload['last_month']}"
@@ -312,4 +352,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

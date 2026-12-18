@@ -19,6 +19,11 @@ RIDE_HAIL_FIRST_MONTH = date(2015, 1, 1)
 YELLOW_FIRST_MONTH = date(2011, 1, 1)
 GATE_THRESHOLD = 0.95
 PARTICIPANTS = ("yellow", "green", "app")
+RECOVERY_FIRST_MONTH = date(2020, 1, 1)
+BASELINE_YEAR = 2019
+YELLOW_SERIES_BREAK = date(2026, 6, 1)
+MIN_BASELINE_TRIPS = 1000
+PUBLISHED_SERVICE = {"yellow": "yellow", "green": "green", "app": "ride_hail"}
 NOTEBOOK_TABLES = Path(__file__).resolve().parents[2] / "notebooks" / "fhv_review"
 
 SERIES = """
@@ -232,6 +237,112 @@ def yellow_by_borough(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation
         """,
         params={"since": YELLOW_FIRST_MONTH},
     )
+
+
+RECOVERY_COUNTS = f"""
+    with
+        series as ({SERIES}),
+        participants as (select * from series where series in ('yellow', 'green', 'app')),
+        present as (select distinct month, series from participants),
+        months as (
+            select unnest(generate_series(
+                make_date($baseline_year, 1, 1)::timestamp,
+                (select max(month) from participants)::timestamp,
+                interval 1 month
+            ))::date as month
+        ),
+        geographies as (
+            select 'citywide' as geography
+            union
+            select borough from ref.taxi_zones where location_id between 2 and 263
+        ),
+        counted as (
+            select month, series, 'citywide' as geography, sum(trips) as trips
+            from participants
+            group by all
+            union all
+            select p.month, p.series, z.borough, sum(p.trips)
+            from participants as p
+            join ref.taxi_zones as z on p.zone = z.location_id
+            where z.location_id between 2 and 263
+            group by all
+        ),
+        grid as (
+            select
+                m.month,
+                s.series,
+                g.geography,
+                if(p.series is null, null, coalesce(c.trips, 0)) as trips,
+                day(last_day(m.month)) as days
+            from months as m
+            cross join unnest(['yellow', 'green', 'app']) as s(series)
+            cross join geographies as g
+            left join present as p on p.month = m.month and p.series = s.series
+            left join counted as c on c.month = m.month and c.series = s.series and c.geography = g.geography
+        )
+    select
+        current.month,
+        current.series,
+        current.geography,
+        current.trips,
+        current.days,
+        baseline.trips as baseline_trips,
+        baseline.days as baseline_days
+    from grid as current
+    join grid as baseline
+        on baseline.series = current.series
+        and baseline.geography = current.geography
+        and baseline.month = make_date($baseline_year, month(current.month), 1)
+    where current.month >= $first
+"""
+
+
+def recovery_counts(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyRelation:
+    """Story 3 inputs, monthly from RECOVERY_FIRST_MONTH for yellow, green and app, citywide (every pickup) and
+    by NYC borough (zones 2-263): trips and calendar days in the month and in the same month of BASELINE_YEAR.
+    `trips` is null when the service has no data that month and 0 when it has data but none in the geography."""
+    return con.sql(
+        f"{RECOVERY_COUNTS} order by current.month, current.series, current.geography",
+        params={"split": SPLIT_MONTH, "baseline_year": BASELINE_YEAR, "first": RECOVERY_FIRST_MONTH},
+    )
+
+
+def daily_rate_index(trips: int | None, days: int, baseline_trips: int | None, baseline_days: int) -> float | None:
+    if trips is None or not baseline_trips:
+        return None
+    return 100 * (trips / days) / (baseline_trips / baseline_days)
+
+
+def recovery_index(con: duckdb.DuckDBPyConnection) -> list[dict]:
+    """Story 3 rows: month x published service x geography. Citywide rows are always `usable`; a borough row is
+    usable only when the service's own pickup gate passes in the month and in its baseline month and the
+    baseline month has at least MIN_BASELINE_TRIPS trips; its `index` is null otherwise. `series_break` marks the
+    first yellow month after the 2026-06 reporting change."""
+    usable = {
+        (series, period): passes
+        for series in PUBLISHED_SERVICE
+        for period, passes, _ in gates(con, "month", (series,), since=date(BASELINE_YEAR, 1, 1)).fetchall()
+    }
+    rows = []
+    for month, series, geography, trips, days, baseline_trips, baseline_days in recovery_counts(con).fetchall():
+        baseline_month = date(BASELINE_YEAR, month.month, 1)
+        gated = geography == "citywide" or (
+            usable.get((series, month), False)
+            and usable.get((series, baseline_month), False)
+            and (baseline_trips or 0) >= MIN_BASELINE_TRIPS
+        )
+        rows.append(
+            {
+                "month": month,
+                "service": PUBLISHED_SERVICE[series],
+                "geography": geography,
+                "trips": trips,
+                "index": daily_rate_index(trips, days, baseline_trips, baseline_days) if gated else None,
+                "usable": gated,
+                "series_break": series == "yellow" and month == YELLOW_SERIES_BREAK,
+            }
+        )
+    return rows
 
 
 def mismatches(

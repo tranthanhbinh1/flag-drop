@@ -6,7 +6,13 @@ from datetime import date
 import duckdb
 import pytest
 
-from flag_drop.site_data import SITE_EXTRACTS_DIR, ride_hail_share_monthly, ride_hail_yellow_annual
+from flag_drop.site_data import (
+    SITE_EXTRACTS_DIR,
+    main,
+    recovery_monthly,
+    ride_hail_share_monthly,
+    ride_hail_yellow_annual,
+)
 
 QUEENS, BRONX, UNKNOWN_ZONE = 2, 3, 264
 
@@ -184,3 +190,82 @@ def test_committed_story_2_extracts_agree_with_monthly_trips():
             year = row["year"]
             assert row["trips"] == yellow_by_year[year], year
             assert row["usable"] == (len(months_by_year[year]) == 12), year
+
+
+def test_committed_recovery_extract_agrees_with_monthly_trips():
+    monthly = {(row["month"], row["series"]): row["trips"] for row in _committed("monthly_trips.json")}
+    rows = _committed("recovery_monthly.json")
+    for row in rows:
+        if row["geography"] == "citywide":
+            assert row["trips"] == monthly.get((row["month"], row["service"])), (row["month"], row["service"])
+        if not row["usable"]:
+            assert row["index"] is None, (row["month"], row["service"], row["geography"])
+    breaks = {(row["month"], row["service"]) for row in rows if row["series_break"]}
+    assert breaks == {("2026-06", "yellow")}
+
+
+JAN19, FEB19, JAN20, FEB20 = date(2019, 1, 1), date(2019, 2, 1), date(2020, 1, 1), date(2020, 2, 1)
+
+
+@pytest.fixture
+def recovery() -> duckdb.DuckDBPyConnection:
+    return catalog(
+        daily=[
+            (JAN19, QUEENS, "yellow", 3100),
+            (JAN19, QUEENS, "green", 3100),
+            (JAN19, QUEENS, "fhv", 6200),
+            (FEB19, QUEENS, "yellow", 2800),
+            (FEB19, QUEENS, "green", 2800),
+            (FEB19, QUEENS, "fhvhv", 5600),
+            (JAN20, QUEENS, "yellow", 6200),
+            (JAN20, QUEENS, "green", 3100),
+            (JAN20, QUEENS, "fhvhv", 3100),
+            (FEB20, QUEENS, "yellow", 2900),
+            (FEB20, BRONX, "green", 2900),
+            (FEB20, QUEENS, "fhvhv", 2900),
+        ],
+        classified=[(JAN19, QUEENS, "app", 6200)],
+    )
+
+
+def test_recovery_rows_run_by_month_then_service_with_citywide_first(recovery):
+    keys = [(r["month"], r["service"], r["geography"]) for r in recovery_monthly(recovery)["rows"]]
+    assert keys[:4] == [
+        ("2020-01", "yellow", "citywide"),
+        ("2020-01", "yellow", "Bronx"),
+        ("2020-01", "yellow", "Queens"),
+        ("2020-01", "green", "citywide"),
+    ]
+    assert len(keys) == 2 * 3 * 3
+    assert keys[-1] == ("2020-02", "ride_hail", "Queens")
+
+
+def test_recovery_extract_carries_the_index_and_flags(recovery):
+    payload = recovery_monthly(recovery)
+    rows = by_key(payload, "month", "service", "geography")
+    assert (payload["first_month"], payload["last_month"]) == ("2020-01", "2020-02")
+    assert rows["2020-01", "yellow", "citywide"]["index"] == pytest.approx(200)
+    assert rows["2020-01", "ride_hail", "citywide"]["index"] == pytest.approx(50)
+    assert rows["2020-02", "green", "Queens"] == {
+        "month": "2020-02",
+        "service": "green",
+        "geography": "Queens",
+        "trips": 0,
+        "index": 0,
+        "usable": True,
+        "series_break": False,
+    }
+
+
+def test_recovery_extract_refuses_citywide_trips_that_drift_from_monthly_trips(recovery, monkeypatch):
+    def drifted(con):
+        return {"rows": [{"month": "2020-01", "series": "yellow", "trips": 61}]}
+
+    monkeypatch.setattr("flag_drop.site_data.monthly_trips", drifted)
+    with pytest.raises(ValueError, match="recovery citywide trips differ"):
+        recovery_monthly(recovery)
+
+
+def test_main_rejects_unknown_extract_names_before_connecting():
+    with pytest.raises(SystemExit, match="unknown extracts"):
+        main(["recovery_monthy.json"])
