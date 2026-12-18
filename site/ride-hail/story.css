@@ -324,14 +324,23 @@ footer {
   height: 2px;
   background: #644bc4;
 }
-#yellow-table {
+.numbers {
   overflow-x: auto;
+}
+.numbers table {
+  font-size: 13px;
 }
 #yellow-table table {
   min-width: 560px;
-  font-size: 13px;
 }
-#yellow-table th,
-#yellow-table td {
+.numbers th,
+.numbers td {
   padding: 8px 6px;
+}
+@media (max-width: 540px) {
+  .chapters a {
+    flex: auto;
+    white-space: nowrap;
+    padding-inline: 4px;
+  }
 }

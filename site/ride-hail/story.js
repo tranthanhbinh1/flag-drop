@@ -184,6 +184,24 @@ function yellowTable(data) {
   );
 }
 
+function shareTable(share) {
+  const citywide = share.rows.filter((r) => r.geography === "citywide");
+  const latest = citywide.at(-1);
+  const selected = citywide.filter((r) => r.month.endsWith("-01") || r === latest);
+  const trips = (r) =>
+    r.ride_hail_low === r.ride_hail_high
+      ? count(r.ride_hail_low)
+      : count(r.ride_hail_low) + "–" + count(r.ride_hail_high);
+  el("share-table").innerHTML = table(
+    ["Ride-hail share", "Ride-hail trips"],
+    selected.map((r) => [
+      monthName(r),
+      formatShare({ low: r.usable ? r.share_low_pct : null, high: r.share_high_pct }),
+      trips(r),
+    ]),
+  );
+}
+
 function render(data) {
   el("yellow-chart").replaceChildren(
     yellowLine(data.citywide, { width: el("yellow-chart").clientWidth, height: 300 }),
@@ -233,6 +251,7 @@ async function init() {
   const data = prepare(annual, share);
   text(data);
   yellowTable(data);
+  shareTable(share);
   el("coverage").textContent =
     `Yellow taxi data from ${firstYear} through ${data.lastYear}, the last complete year. ` +
     `Ride-hail shares from ${monthName({ month: share.first_month })} through ` +
