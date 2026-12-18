@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The rise of ride-hail · Flag Drop</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath fill='%23ffbc15' d='M2 3h23l-5 7 5 7H5v12H2z'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="story.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/d3@7.9.2/dist/d3.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@observablehq/plot@0.6.19/dist/plot.umd.min.js"></script>
+    <script type="module" src="story.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/" class="brand"
+        ><svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true">
+          <path d="M2 3h23l-5 7 5 7H2" fill="#ffbc15" />
+          <path d="M2 1v28" stroke="currentColor" stroke-width="3" /></svg
+        >Flag Drop</a
+      >
+      <nav><a href="/congestion/">Congestion pricing</a><a href="#notes">Methodology</a></nav>
+    </header>
+    <main>
+      <p id="status" role="status">Loading trip records…</p>
+      <article hidden>
+        <div class="hero">
+          <div>
+            <div class="tag">NYC trip stories &nbsp; / &nbsp; 02</div>
+            <h1>The rise of<br />ride-hail</h1>
+            <p class="intro" id="lede"></p>
+            <div id="totals"></div>
+          </div>
+        </div>
+
+        <nav class="chapters" aria-label="Story sections">
+          <a href="#yellow">Yellow</a><a href="#boroughs">Boroughs</a><a href="#share">Apps</a>
+          <a href="#share-boroughs">By borough</a><a href="#notes">Notes</a>
+        </nav>
+
+        <section id="yellow" class="spread">
+          <div>
+            <div class="tag">01 / Yellow taxis</div>
+            <h2>A decade of decline</h2>
+            <p id="yellow-text"></p>
+            <p class="finding" id="yellow-finding"></p>
+          </div>
+          <div>
+            <h3>Yellow taxi trips per year</h3>
+            <div
+              id="yellow-chart"
+              role="img"
+              aria-label="Annual yellow taxi trips citywide, with a break between 2019 and 2020"
+            ></div>
+            <small>The line breaks at 2020: the pandemic, not ride-hail, drove that year’s collapse.</small>
+            <details>
+              <summary>Show the numbers</summary>
+              <div id="yellow-table"></div>
+            </details>
+          </div>
+        </section>
+
+        <section id="boroughs">
+          <div class="tag">02 / Geography</div>
+          <h2>Where yellow stopped going</h2>
+          <p>
+            Yellow taxi pickups by borough. Each panel has its own scale: Manhattan’s trips run to hundreds of
+            millions a year, Staten Island’s to thousands. The figure on each panel is its change from 2011 to
+            2019.
+          </p>
+          <div id="borough-yellow" class="multiples"></div>
+        </section>
+
+        <section id="share" class="spread">
+          <div>
+            <div class="tag">03 / Apps</div>
+            <h2>Ride-hail’s share of trips</h2>
+            <p>
+              App trips as a share of all yellow, green and ride-hail trips. Before February 2019 the city
+              didn’t publish app trips separately, so the share is a range. From then on it is a single value.
+            </p>
+            <p class="finding" id="share-finding"></p>
+            <p id="share-peak" hidden></p>
+          </div>
+          <div>
+            <h3>Ride-hail share of trips, citywide</h3>
+            <div class="legend">
+              <span class="band">Range, 2015 to January 2019</span><span class="line">Published value</span>
+            </div>
+            <div
+              id="share-chart"
+              role="img"
+              aria-label="Ride-hail share of citywide trips: a shaded range until January 2019, then a line"
+            ></div>
+          </div>
+        </section>
+
+        <section id="share-boroughs">
+          <div class="tag">04 / Borough share</div>
+          <h2>Ride-hail share by borough</h2>
+          <p>
+            By pickup borough, from February 2019. Earlier borough shares aren’t shown: too many trips came
+            from bases we couldn’t identify, and too many app pickups had no recorded zone. In January 2015,
+            the Bronx share could be anything from 16% to 66%.
+          </p>
+          <p class="finding" id="borough-share-finding"></p>
+          <div id="borough-share" class="multiples"></div>
+          <small>All panels share one scale. Gaps mark months when too few pickups had a known zone.</small>
+        </section>
+
+        <section id="notes" class="spread">
+          <div>
+            <h2>Methodology</h2>
+            <p id="coverage"></p>
+            <p>
+              Trips are counted in the month of the file they were published in. Years count only when all
+              twelve months are present.
+            </p>
+          </div>
+          <div>
+            <details>
+              <summary>Which trips count as ride-hail before 2019?</summary>
+              <p>
+                We count a dispatching base as an app base when, in February and March 2019, the city’s records
+                show it dispatching under exactly one app licence. Bases we couldn’t identify form the upper end
+                of the range. Some of them dispatched for apps; others were car services.
+              </p>
+            </details>
+            <details>
+              <summary>Why some borough months are missing</summary>
+              <p>
+                A borough comparison needs at least 95% of each service’s pickups to have a known zone. Missing
+                pickups can’t be placed in a borough, and they may cluster in some boroughs even when citywide
+                coverage is high.
+              </p>
+            </details>
+            <details>
+              <summary>The May 2013 recording gap</summary>
+              <p>
+                From 21 to 26 May 2013, about 550,000 yellow trips were recorded without a usable pickup zone.
+                The loss was spread across boroughs and changes 2013’s totals by well under 1%.
+              </p>
+            </details>
+            <details>
+              <summary>Bronx yellow taxi trips</summary>
+              <p>
+                The Bronx accounts for about 0.2% of yellow taxi trips, so a single operator or booking channel
+                can shape its line. One vendor’s Bronx pickups held steady through 2020 and 2021 while its
+                trips across the rest of the city collapsed, then dropped away in 2022. From 2024, most of
+                the growth comes from Flex Fare trips booked in an app at a fixed price, not from street hails.
+              </p>
+            </details>
+            <details>
+              <summary>Newark Airport</summary>
+              <p>Pickups at Newark have a known location outside the five boroughs, so borough figures leave them out.</p>
+            </details>
+            <details>
+              <summary>Green taxis</summary>
+              <p>
+                Green taxis began serving street hails outside Manhattan in August 2013. Part of yellow’s
+                outer-borough decline after 2013 went to green taxis, not to ride-hail.
+              </p>
+            </details>
+          </div>
+          <footer>
+            <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC TLC trip records ↗</a>
+            · <a href="/congestion/">Congestion pricing, one year on</a> · <a href="/">Back to Flag Drop</a>
+          </footer>
+        </section>
+      </article>
+      <noscript>Enable JavaScript to view the story.</noscript>
+    </main>
+  </body>
+</html>

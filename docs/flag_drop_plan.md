@@ -958,6 +958,36 @@ change: the total includes every series, and the app-to-yellow multiple uses 202
      yellow's outer-borough decline after 2013 went to green, not to ride-hail.
 5. Release.
 
+Progress (2026-12-18). Steps 1–4 are built; step 5 remains.
+- Steps 1–2 committed in `24821dd`.
+- Step 3: `site/ride-hail/metrics.mjs` and `tests/ride_hail.test.mjs` (13 tests, run by `make test-site`).
+  `shareDirection` returns `rise`, `fall` or `null`: a fall mirrors the rise rule, touching ranges and
+  gated points give `null`. `yellowChangePct` throws on a change from before 2019 to 2020 or later.
+- Step 4: the page at `/ride-hail/`, checked in Chrome at 375 and 1200 px. Every figure, the lede
+  included, comes from the extracts. Borough share panels share one 0–100% scale; the yellow panels each
+  have their own. The yellow line breaks at 2020. The yellow colour is below 3:1 contrast on the
+  background, so a "Show the numbers" table holds the annual counts.
+- Not linked to story 3 yet; add the link when M4.4 ships.
+
+Findings while writing the page (2026-12-18), from `monthly_trips.json`, Gold and yellow Silver:
+- The citywide share peaks at 94.1% in April 2020 because yellow fell faster than apps (−97% and −80%
+  against April 2019), not because apps grew. The page says so in one sentence, which appears only while
+  the peak month falls in 2020, and gives only the share. The percentage changes belong to story 3.
+- Bronx yellow (about 0.2% of citywide yellow) follows how trips were booked, not street-hail demand,
+  and the page's limitations say so:
+  - 2020–21: vendor 2's Bronx pickups stayed at 10–14k a month while its citywide trips fell 97%, then
+    dropped to about 1.3k a month by early 2022. That is why Bronx 2020 (146,435) is close to 2019
+    (174,796), and it also inflates the 2019 endpoint of the Bronx 2011→2019 change (Bronx yellow rose
+    90% from 2017 to 2019).
+  - 2024–25: Flex Fare (`payment_type = 0`) Bronx pickups rose from about 300 a month in mid-2023 to
+    26,473 in March 2025; metered pickups went from about 4.8k to 8k. The steps in 2024-03 and
+    2025-02/03 are Flex Fare. The growth is spread across zones (top zone 8.9% in 2025, similar to 2019).
+- Open, blocks M4.4: from 2026-05 to 2026-06, vendor 1's metered yellow pickups fell 99% in the Bronx
+  (21,884 to 317), 96% in Brooklyn, 36% in Queens and 16% in Manhattan, while vendor 2 and Flex Fare
+  barely moved. 2026 is outside story 2's yellow window, but the drop raises borough ride-hail shares from
+  2026-06 (Bronx 99.2% in 2026-09) and will reach the borough recovery index. Find the cause (raw files,
+  Silver flags, or a real change) before building M4.4.
+
 **M4.4 Story 3, "COVID and recovery".** Recovery index by service (yellow, green, ride-hail) and
 geography, 2020 to the latest month, as defined in M4.0.
 1. Computation. `recovery_index(con)` builds on `ride_hail.SERIES` and `gates()`. Borough rows need the
@@ -991,8 +1021,8 @@ geography, 2020 to the latest month, as defined in M4.0.
 | M4.1b Gold mart and seed join | Done 2026-12-16. Live dbt build and reconciliation passed. |
 | M4.1c Publication checks | Done 2026-12-17. `ride_hail.py` reproduces M4.1a exactly; `make ride-hail-check` passes. |
 | M4.2 Home page switch | Done 2026-12-17. Live in production (PR #6). |
-| M4.3 Story 2 | Planned 2026-12-17; next. |
-| M4.4 Story 3 | Planned 2026-12-17; after M4.3. |
+| M4.3 Story 2 | Extracts, tests, metrics and page built 2026-12-18; release next. |
+| M4.4 Story 3 | Planned 2026-12-17; after M4.3. Blocked on the 2026-06 vendor 1 drop (M4.3 findings). |
 | M4.5 Home story index | To do |
 | M4.6 How it's built, dbt docs | To do |
 | M4.7 Release | To do |
