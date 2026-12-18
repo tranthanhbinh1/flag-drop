@@ -361,7 +361,10 @@ def ride_hail_card(share: dict) -> dict:
 
 
 def recovery_card(recovery: dict) -> dict:
-    """Story 3: the latest published citywide index per service; the thumbnail keeps `series_break` for the gap."""
+    """Story 3: the latest published citywide index per service and yellow's low, read as the story's lede does.
+
+    The thumbnail keeps `series_break` for the gap.
+    """
     citywide = [r for r in recovery["rows"] if r["geography"] == CITYWIDE and r["service"] in CARD_SERVICES["recovery"]]
     points = [
         {
@@ -372,13 +375,17 @@ def recovery_card(recovery: dict) -> dict:
         }
         for r in citywide
     ]
-    latest = {}
-    for service in CARD_SERVICES["recovery"]:
-        published = [p for p in points if p["service"] == service and p["index"] is not None]
-        if not published:
+    published = {
+        service: [(p["month"], p["index"]) for p in points if p["service"] == service and p["index"] is not None]
+        for service in CARD_SERVICES["recovery"]
+    }
+    for service, series in published.items():
+        if not series:
             raise ValueError(f"recovery_monthly has no published citywide {service} index")
-        latest[service] = {"month": published[-1]["month"], "index": published[-1]["index"]}
-    return {"story": "recovery", "latest": latest, "thumbnail": points}
+    latest = {service: dict(zip(("month", "index"), series[-1], strict=True)) for service, series in published.items()}
+    low_month, low_index = min(published["yellow"], key=lambda point: point[1])
+    low = {"month": low_month, "index": low_index}
+    return {"story": "recovery", "latest": latest, "low": low, "thumbnail": points}
 
 
 CARD_INPUTS = {

@@ -98,6 +98,7 @@ def test_recovery_card_takes_the_latest_published_citywide_index_per_service():
         "ride_hail": {"month": "2026-05", "index": 110.0},
         "yellow": {"month": "2026-06", "index": 55.0},
     }
+    assert card["low"] == {"month": "2026-06", "index": 55.0}
     assert {p["service"] for p in card["thumbnail"]} == {"yellow", "ride_hail"}
     assert [p["series_break"] for p in card["thumbnail"] if p["service"] == "yellow"] == [False, True]
 
@@ -109,3 +110,17 @@ def _committed(name: str) -> dict:
 def test_committed_cards_agree_with_committed_story_extracts():
     expected = cards_from_extracts({name: _committed(name) for name in CARD_INPUTS})
     assert _committed("story_cards.json") == expected
+
+
+def test_recovery_card_takes_the_first_of_equal_lows_as_the_story_does():
+    card = recovery_card(
+        payload(
+            [
+                index("2020-04", "yellow", 9.0),
+                index("2020-04", "ride_hail", 20.0),
+                index("2020-05", "yellow", 9.0),
+                index("2020-05", "ride_hail", 25.0),
+            ]
+        )
+    )
+    assert card["low"] == {"month": "2020-04", "index": 9.0}
