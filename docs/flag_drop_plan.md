@@ -1,7 +1,7 @@
 # Flag Drop — Project Plan
 
 > **Flag Drop: 15 years of NYC trips, in data.** Successor to the `lakehouse` (Spark/Iceberg/Airflow) thesis project.
-> Status: **M4 done 2026-12-18: v1 live** at https://flag-drop.tranngocthanhbinh01.workers.dev/; M5 (data explorer) next, see §11.
+> Status: **M4 done 2026-12-18: v1 live** at https://flag-drop.tranngocthanhbinh01.workers.dev/; M5 (data explorer with a read-only query API) next, see §11.
 > Written 2026-11-23; stack revised 2026-11-23 (see §14).
 
 ## 1. Goal
@@ -17,15 +17,22 @@ Portfolio positioning — this project should demonstrate what the day job (Spar
   schema enforcement, OPTIMIZE/VACUUM) written by Polars via delta-rs. Directly transferable to Databricks.
 - Choosing the right engine per layer: dataframe code for messy per-file conformance, SQL for modeling.
 - Asset-based orchestration with partitions, backfills, and data quality checks (Dagster).
-- Cost-aware architecture: single-node compute, static hosting, near-zero running cost.
+- Cost-aware architecture: single-node compute, static hosting for the stories, a self-hosted API,
+  near-zero running cost (a domain at roughly $10/year from M5).
 - Product thinking: a site people actually read, with a point of view. The M5 explorer is curated, with
   guardrails on what the data can support, not a generic dashboard.
+- Serving layer (v2): a small read-only query API over a versioned Gold snapshot, with the guardrails
+  enforced on the server, request validation, caching keyed by data version, and its own deploy path.
 
 ### Non-goals
 
-- No Spark, no cluster, no Kubernetes. Single machine is a feature (Delta via delta-rs, no JVM).
+- No Spark, no distributed compute. Single-node compute is a feature (Delta via delta-rs, no JVM).
+  Deployment moves from Compose to the homelab k3s cluster (§10 Phase 3, decided 2026-12-21); that changes
+  where services run, not the single-node compute model: a pipeline run still fits on one machine.
 - No live/streaming data. TLC publishes monthly with a ~2-month lag; batch is correct.
-- No backend API for the website in v1. Everything served is precomputed.
+- No backend API for the website in v1. Everything served is precomputed. v2 (M5) adds a read-only query
+  API for the explorer only ([ADR 0002](adr/0002-explorer-serving.md)); story pages stay static.
+- No accounts, saved views or other writes from visitors: nothing in a public, read-only study needs them.
 - No ML in v1 (forecasting can be a later story).
 
 ## 2. Data inventory (MinIO `raw` bucket, verified 2026-11-24 after the top-up)
@@ -184,10 +191,14 @@ TLC CloudFront ──► BRONZE  raw parquet files, as published (data/raw/{year
                              intermediate  unified trips across services, zone/CBD enrichment
                              marts         small, story-shaped aggregates, contracts enforced
                         │
-                 export marts → Parquet (+ zone GeoJSON)  ──► R2 / static assets
+                        ├──► site extracts: small JSON committed to site/extracts/ (stories)
                         │
-                 Website (static) reads Parquet via DuckDB-WASM or build-time loaders
-                 hosted on Cloudflare Workers (static assets)
+                        └──► explorer snapshot (v2, M5): serving/explorer/<snapshot_id>/ + current.json
+                                   │   immutable Parquet tables, written by a Dagster asset
+                                   ▼
+                             query API: FastAPI + in-memory DuckDB, read-only (ADR 0002)
+                        │
+                 Website on Cloudflare Workers: static story pages; /explorer/ fetches JSON from the API
 ```
 
 Why the split: per-file schema conformance across 15 years of drift is easiest as tested Python
@@ -208,9 +219,10 @@ which stays small.
 | Gold transform | dbt-core + dbt-duckdb | Industry-standard modeling; tests, contracts and docs for free |
 | Orchestration | Dagster + dagster-dbt | Polars assets and dbt models in one lineage graph; partitions, backfills, asset checks |
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
-| Serving data | Parquet exports of marts (M1: small JSON extracts committed to `site/extracts/`) | Browser-friendly, cacheable, no backend |
-| Hosting | Cloudflare Workers (static assets) + R2 | Static, no egress fees, free tier likely sufficient; Workers over Pages per Cloudflare's guidance for new projects |
-| Frontend | Plain HTML + Observable Plot, one page per story, no build step (ADR 0001) | Simplest thing that fits this phase; the M1 page already works this way |
+| Serving data | Stories: small JSON extracts committed to `site/extracts/`. Explorer: versioned Parquet snapshot read by the query API (ADR 0002) | Stories stay static; the explorer gets a few KB per view instead of a 9–13 MB download |
+| Query API (v2) | Python, FastAPI + Pydantic, DuckDB in-process, read-only (ADR 0002) | Same engine and dialect as Gold; reuses the Python rules; requests validated against the semantic catalog |
+| Hosting | Cloudflare Workers (static assets); explorer API self-hosted on the homelab k3s cluster behind a Cloudflare Tunnel at `api.<domain>` (ADR 0002) | Static, no egress fees; the API reads MinIO directly, no open ports, no platform bill; Workers over Pages per Cloudflare's guidance for new projects |
+| Frontend | Plain HTML + Observable Plot, one page per story, no build step (ADR 0001; explorer ADR 0002) | Simplest thing that fits this phase; the M1 page already works this way |
 
 ### Serving size budget
 
@@ -221,6 +233,10 @@ should be < 10 MB compressed, the full site payload < 50 MB.
 - hour × day-of-week × month × service: ≈ 135k rows — fine.
 - zone × zone × month: ≈ 14M rows per service — **too big**; precompute top-N OD pairs or
   aggregate to borough × borough instead.
+
+This budget is for files the browser downloads. The explorer snapshot lives behind the API, so its limit is
+the API's memory (the M5 snapshot is ~16 MB); what reaches the browser is bounded per response instead (M5
+acceptance criteria). Trip-level data still never reaches a visitor.
 
 ## 5. Data model
 
@@ -324,6 +340,11 @@ Conventions:
     `monthly`) are monthly partitions from 2009-01 with a single-run backfill policy.
   - `site_exports`: writes Parquet for each website mart, uploads to R2. *Not built:* M1 uses
     `make site-extracts` (`flag_drop/site_data.py`) to write committed JSON instead (see §14, 2026-12-03).
+  - `serving/explorer_snapshot` (M5, unpartitioned, downstream of the Gold marts it reads): builds every
+    explorer table with coverage flags, reconciles them against Gold and `ride_hail.py`, writes them to
+    `serving/explorer/<snapshot_id>/`, then replaces `serving/explorer/current.json` on MinIO, where the
+    self-hosted API reads it (ADR 0002). With M6's monthly sensor, a new TLC month reaches the explorer
+    without a deploy.
   - `silver_vacuum` job on a weekly schedule (also run by hand after a backfill): `DeltaTable.vacuum` per
     Silver table with the table's 7-day retention, then `cleanup_metadata`. Nothing reads old versions (Gold
     reads the latest), so the 7 days are only a window to roll back a bad rerun. Full mode (`full=True`):
@@ -346,7 +367,8 @@ Conventions:
     at most 2 months behind last month).
   - Built 2026-12-07. Months written before then have no partition check results until they are rerun.
 - Sensor/schedule: monthly check of TLC for newly published months → materialize new partitions → rebuild exports.
-- Deployment: see §10 (`dagster dev` first, Docker Compose from M2). The site does not depend on Dagster being up.
+- Deployment: see §10 (`dagster dev` first, Docker Compose from M2, the homelab k3s cluster under a separate
+  migration plan). The site does not depend on Dagster being up.
 
 ## 7. Data quality
 
@@ -384,12 +406,14 @@ flag-drop/
       dbt_project.yml
       profiles.yml                # env vars only, no secrets
       models/ seeds/ macros/ tests/
-  tests/                          # pytest: standardize functions, assets, site extracts
+  api/                            # M5 query API (ADR 0002): FastAPI app, Dockerfile; uv group `api`, no Dagster
+  tests/                          # pytest: standardize functions, assets, site extracts, API
   notebooks/                      # Jupyter exploration over Silver/Gold on MinIO (explore.ipynb)
   site/                           # static site: plain HTML + Observable Plot (docs/adr/0001-frontend.md)
     extracts/                     # committed, published data the page reads (not under /data)
   tools/check_site_extracts.mjs   # Workers Builds build command: fail if extracts are missing/empty
-  deploy/                         # docker-compose.yaml, dagster.yaml, Dockerfile (phase 2)
+  deploy/                         # docker-compose.yaml, dagster.yaml, Dockerfile (phase 2); k8s manifests
+                                  # in phase 3, where the migration plan puts them
   docs/                           # this plan, ADRs, write-ups
   data/                           # local only, gitignored (`/data/`)
     raw/                          # Bronze archive (symlink to lakehouse/data, read-only)
@@ -411,6 +435,7 @@ recommendation was to prototype in Evidence first; release activity at decision 
 (open-source package last shipped 2026-02; Observable Framework quiet since 2026-05), and the M1 page already
 works this way. The zone map is a Plot `geo` mark over simplified taxi-zone outlines. Revisit with a small
 build step (Vite) if hand-written pages stop scaling; MapLibre only for a story that needs a zoomable map.
+The M5 explorer keeps this frontend and fetches its data from a query API ([ADR 0002](adr/0002-explorer-serving.md)).
 
 ## 10. Deployment and CI/CD
 
@@ -471,6 +496,38 @@ webserver        UI on :3000
 - Code changes: `make up` (rebuilds the image and recreates the services; runs execute in the daemon, so it
   must pick up the new code too).
 
+### Phase 3 (planned): homelab k3s cluster, under a separate migration plan
+
+Decided 2026-12-21: every Flag Drop service moves off Compose onto the homelab k3s cluster. This is one
+part of a larger homelab migration with its own plan (_to be written; link it here_). That plan owns the
+cluster, shared infra (MinIO, Postgres, still in `infra-homelab` Compose today), registry, GitOps and the
+order of moves. This section records only what Flag Drop needs from it and what the move must carry over.
+
+- **Cluster:** k3s; server `tb24-mininode1` (192.168.1.131), this workstation as an agent; kube context
+  `homelab` (`~/.kube/homelab.yaml`). Down on 2026-12-21 (server unreachable, the workstation's `k3s-agent`
+  retrying); brought up before any of this runs.
+- **Flag Drop workloads:** Dagster webserver, daemon and code location; the M5 explorer API and
+  `cloudflared` (ADR 0002).
+- **Order:** the explorer API goes first (M5): it holds no data of its own and is small, so it pilots the
+  registry, namespaces, Secrets and the tunnel. Dagster moves when the migration plan reaches it; Compose
+  stays the pipeline's deployment until then.
+
+What the Dagster move must carry over from Phase 2:
+
+- **Memory and placement.** One FHVHV month peaks at ~15 GB RSS; the daemon runs with `mem_limit: 40g`,
+  `cpus: 12` today. Runs need memory requests and limits and must land on a node that has the RAM (the
+  workstation has 62 GB; the mininode's capacity is to be recorded).
+- **Run launcher.** DefaultRunLauncher (runs in the daemon) or K8sRunLauncher (a pod per run, with per-run
+  resources and an image per deploy). The migration plan decides; pools and `max_concurrent_runs` carry over
+  either way.
+- **Local data.** The bind mounts become volumes pinned to the workstation: the read-only `data/raw` archive,
+  `data/landing`, and the DuckDB scratch catalog. The catalog's single-writer rule still applies, so host
+  `make dbt` and cluster dbt runs still can't overlap.
+- **Images and config.** Images come from a registry the cluster can pull from, not a local build; `.env`
+  values become ConfigMaps and Secrets. The code already reads every endpoint from env vars (no hardcoded
+  `localhost` vs `minio`), so no code changes for addresses.
+- **Dev loop.** `make up`/`down`/`logs` get k8s equivalents, and `dagster dev` stays for local iteration.
+
 One-time Postgres setup for phase 2:
 
 ```sql
@@ -495,7 +552,7 @@ CREATE DATABASE dagster OWNER dagster;
 | M2 | Full history | Phase 2 Compose deployment live (§10); all datasets, all schema versions from 2011 in Silver; backfill runtime, Silver size and DuckDB size recorded; asset checks live; weekly Silver VACUUM job | Done 2026-12-07, see below |
 | M3 | First story online | Congestion pricing page deployed; frontend choice made and written up as an ADR | Done 2026-12-13 (ADR 0001; story live at `/congestion/`) |
 | M4 | v1 launch | Stories 2 (trimmed 2026-12-17) and 3 + "How this is built" page + public dbt docs; README with screenshots | Done 2026-12-18 (PRs #9, #11, #12, #13), see below |
-| M5 | Data explorer | Static self-service explorer over published Gold extracts; per-cell coverage flags; unsupported slices disabled or shown as ranges; frontend ADR 0002; no backend | Outlined 2026-12-17, see below |
+| M5 | Data explorer + query API | Self-service explorer served by a read-only query API over a versioned Gold snapshot; guardrails enforced on the server (per-cell coverage flags, unsupported requests rejected, ranges shown); data refresh without a site deploy; hour-of-day drill-down; ADR 0002 | Rescoped 2026-12-21 (was static), see below |
 | M6 | v2 | 2009–2010 coordinate era via spatial join; monthly auto-update sensor; one v2 story | |
 
 Keep M1 deliberately small: one dataset pair, two years, end to end to a deployed placeholder
@@ -1294,37 +1351,175 @@ Progress 2026-12-18:
 | M4.6 How it's built, dbt docs | Done 2026-12-18. Live in production (PR #11). |
 | M4.7 Release | Done 2026-12-18. Live in production (PR #13). |
 
-### M5 plan: data explorer (outlined 2026-12-17)
-
-An outline only. Write the detailed plan after M4.7 ships.
+### M5 plan: data explorer + query API (rescoped 2026-12-21; first drafted static the same day; outlined 2026-12-17)
 
 **Goal.** Let visitors answer their own questions from the published Gold aggregates, with the same
-guardrails the stories use. It must stay static: no backend, within the §4 serving size budget.
+guardrails the stories use, served by a read-only query API. The API is also the project's backend learning
+track, so each part has to pass one test: a visitor would notice if it were static. Three use cases pass:
 
-**Semantic layer first.** Write the allowed metrics, dimensions and grain into the plan before any UI:
-- Metrics, e.g. trips, trips per day, share of services, median fare per mile.
-- Dimensions, e.g. month, service, borough, pickup zone.
-- Which combinations each metric supports.
-Encode M4's rules as data: every cell carries coverage and suppression flags, computed at the cell's
-own grain (M4.0), and ride-hail before
-2019-02 carries its range. The UI disables unsupported slices or shows ranges, and never invents a
-number. `ride_hail.py` from M4.1c supplies these flags.
+1. **Explorer query API.** A few KB per view instead of a 9–13 MB DuckDB-WASM + Parquet download, and
+   guardrails enforced on the server instead of in editable browser code.
+2. **Drill-down beyond the browser budget.** Hour-of-day by area (`fct_trips_hourly_area`, 10.41 MB) in
+   M5; trip-level Silver later (M6 candidate, needs per-request cost limits).
+3. **Freshness tied to the pipeline.** A Dagster-written snapshot reaches the explorer without a site
+   deploy; its id is the ETag and the cache key.
 
-**Data.** One or a few explorer Parquet files exported from Gold, with a check against the source marts
-before writing, like `site_data.py`. Month × zone × service is about 210k rows (§4), within budget.
-Served as static assets or from R2; queried in the browser with DuckDB-WASM, as §4 already allows.
+**Serving (ADR 0002, proposed 2026-12-21).** See [ADR 0002](adr/0002-explorer-serving.md). Python FastAPI +
+in-memory DuckDB over an immutable snapshot (`serving/explorer/<snapshot_id>/` + `current.json`), self-hosted
+on the homelab k3s cluster and published at `api.<domain>` through a Cloudflare Tunnel (owner's choice
+2026-12-21; a domain is rented for it; the API is the cluster's first workload, §10 Phase 3).
+Frontend stays plain HTML/ESM + Observable Plot. The first draft's static DuckDB-WASM design is option 1 there.
 
-**Frontend (ADR 0002 before code).** ADR 0001 rejected Evidence and Observable Framework on
-2026-12-07 because neither was shipping releases. It chose plain HTML and Observable Plot, to be
-revisited "if hand-written pages stop scaling". An explorer with shared, URL-encoded state is that test.
-Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both tools' release activity.
+**API surface (draft; finalized in M5.2).** All `GET`, JSON, versioned under `/api/v1/`:
 
-**Steps.**
-- M5.0 semantic layer and ADR 0002.
-- M5.1 extract and its checks.
-- M5.2 explorer page.
-- M5.3 tests: guardrails, URL state, Chrome widths and keyboard, as in M4.
-- M5.4 release.
+| Endpoint | Returns | Use case |
+|---|---|---|
+| `/api/v1/catalog` | Metrics, dimensions, supported combinations, constants, zone lookup | 1 |
+| `/api/v1/series` | One metric over time for one service and place: value or range, `usable`, `reason_code`, `series_break` per period | 1 |
+| `/api/v1/map` | One metric for every zone or borough in one period, same cell fields | 1 |
+| `/api/v1/hourly` | Hour-of-day profile by area | 2 |
+| `/api/v1/status` | Current `snapshot_id`, latest month per service, when it was built | 3 |
+| `/api/healthz` | Liveness and loaded snapshot | ops |
+
+Unsupported combinations are a `422` naming the rule; supported requests always return `200`, with
+suppressed cells marked, never dropped or zeroed. Data responses carry `ETag: <snapshot_id>`.
+
+#### M5.0 Semantic layer
+
+Everything below is derived from existing Gold marts (`fct_trips_daily_zone`,
+`fct_fhv_trips_monthly_classified`, `stg_taxi_zones`) with **no Silver rescan** and **no new dbt mart**.
+
+**Unified series taxonomy** (identical to `ride_hail.SERIES` and `monthly_trips.json`):
+
+| `series` | Source | Active window | Role in explorer |
+|---|---|---|---|
+| `yellow` | `fct_trips_daily_zone` (`service = 'yellow'`) | 2009-01 → latest (zones from 2011-01) | Selectable service; counted in `D` |
+| `green` | `fct_trips_daily_zone` (`service = 'green'`) | 2014-01 → latest | Selectable service; counted in `D` |
+| `ride_hail` | `fct_fhv_trips_monthly_classified` (`class = 'app'`) through 2019-01, then `fct_trips_daily_zone` (`service = 'fhvhv'`) | 2015-01 → latest | Selectable service; counted in `D` |
+| `unknown_base` | `fct_fhv_trips_monthly_classified` (`class = 'unknown'`) | 2015-01 → 2019-01 only | Never selectable alone; forms upper bound of `ride_hail` and `trips` totals |
+| `car_service` | `fct_fhv_trips_monthly_classified` (`class = 'other'`) | 2019-02 → latest | Counted in `all_services` total trips; excluded from `ride_hail` share `D` and recovery index |
+
+Where `D = yellow + green + ride_hail` (matches M4.0).
+
+**Dimensions & grains:**
+
+| Dimension | Values | Notes |
+|---|---|---|
+| Time grain | `month` (default), `quarter`, `year` | `quarter` requires all 3 months present; `year` requires all 12 months present for complete-period counts, shares and coverage gates (M4.0) |
+| Date range | `start`..`end` (months, `YYYY-MM`) | Synced to URL query string; default `2015-01` → latest |
+| Geography | `citywide`, `borough`, `crz_area`, `zone` | `citywide` keeps all trips (incl. null, 1, 264, 265); `borough` covers zones 2–263 (excludes Newark zone 1, noted separately); `crz_area` uses `stg_taxi_zones.crz_area` (`inside`, `boundary`, `outside`, `unknown`); `zone` covers mapped outlines 1–263 |
+| Service | `all` (total across active series), `yellow`, `green`, `ride_hail` | `car_service` optionally toggleable in trip-count views only (disabled on share, recovery, distance, money and passenger metrics) |
+
+**Allowed metrics** (additive sums + exact ratios over matching row populations):
+
+| Metric ID | Formula | Supported services | Supported geographies | Caveats / rules |
+|---|---|---|---|---|
+| `trips` | `sum(trips)` | `all`, `yellow`, `green`, `ride_hail` | all | Pre-2019-02 `ride_hail` citywide is range `[A, A+U]`; `yellow` 2020 and 2026-06 breaks marked |
+| `trips_per_day` | `trips / calendar_days` | `all`, `yellow`, `green`, `ride_hail` | all | Uses actual calendar days incl. leap days; incomplete periods suppressed |
+| `ride_hail_share_pct` | `100 × A / D` (citywide pre-2019-02: `[100×A/D, 100×(A+U)/(D+U)]`) | `ride_hail` (fixed numerator) | `citywide` (2015-01+); `borough`, `crz_area`, `zone` (2019-02+ only) | 95% gate across all 3 participants (`yellow`, `green`, `ride_hail`) at period grain |
+| `service_share_pct` | `100 × S / D` | `yellow`, `green`, `ride_hail` | `citywide` (2015-01+); `borough`, `crz_area`, `zone` (2019-02+ only) | Same `D` and range caveat as `ride_hail_share_pct` |
+| `recovery_index` | `100 × (trips / days) / (baseline_trips / baseline_days)` vs 2019 | `yellow`, `green`, `ride_hail` | `citywide`, `borough` (`month` grain, 2020-01+) | Per-service 95% gate in both month and 2019 baseline; `baseline_trips >= 1000` for boroughs; `yellow` break at 2026-06 |
+| `avg_distance_mi` | `sum(trip_miles) / nullif(sum(trips_with_distance), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all (zones 2011-01+) | Excludes `is_distance_invalid` (missing, ≤0, >80 mph); `fhv` records no distance |
+| `min_per_mile` | `sum(trip_duration_min_with_distance) / nullif(sum(trip_miles), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all (zones 2011-01+) | Matching population (`has_distance`); yellow 2025 Flex Fare mix caveat from story 1 |
+| `avg_duration_with_distance_min` | `sum(trip_duration_min_with_distance) / nullif(sum(trips_with_distance), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all (zones 2011-01+) | Explicitly labeled *distance-valid trips only* (avoids `is_dropoff_unrecorded` bias) |
+| `avg_fare` | `sum(fare_amount) / nullif(sum(trips_with_fare), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all (zones 2011-01+) | Excludes `is_fare_unrecorded` (yellow Flex Fare placeholders, green vendor 6) |
+| `avg_tip` | `sum(tip_amount) / nullif(sum(trips_with_fare), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all (zones 2011-01+) | Card tips only (yellow/green) vs in-app tips (FHVHV); not comparable across services |
+| `tip_share_pct` | `100 × sum(tipped_trips) / nullif(sum(trips_with_fare), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all (zones 2011-01+) | Same cash-tip caveat |
+| `avg_cbd_fee` | `sum(cbd_congestion_fee) / nullif(sum(trips_with_fare), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all | 2025-01+ only (toll started 2025-01-05) |
+| `cbd_charged_share_pct` | `100 × sum(cbd_charged_trips) / nullif(sum(trips_with_fare), 0)` | `yellow`, `green`, `ride_hail` (2019-02+) | all | 2025-01+ only |
+| `avg_tolls` / `avg_congestion_surcharge` / `avg_airport_fee` | `sum(<col>) / nullif(sum(trips_with_fare), 0)` | `yellow`, `green` (no `airport_fee`), `ride_hail` (2019-02+) | all | Fee eras noted in footnote |
+| `avg_passengers` | `sum(passengers) / nullif(sum(trips_with_passenger_count), 0)` | `yellow`, `green` | all (zones 2011-01+) | Excludes Flex Fare & meterless green; `fhvhv`/`fhv` record none |
+
+**Explicitly excluded metrics (and why):**
+- **Medians / percentiles (e.g., median fare per mile):** cannot be computed from pre-aggregated sums; would
+  require raw or histogrammed Gold marts.
+- **Average fare per mile (`sum(fare_amount) / sum(trip_miles)`):** `has_fare` and `has_distance` are
+  independent flags in `fct_trips_daily_zone`, so numerator and denominator can cover different trips.
+- **Unconditioned average duration (`sum(trip_duration_min) / sum(trips)`):** `fct_trips_daily_zone` lacks
+  `trips_with_duration`, so `fhv` (before 2017-06, 268.3M trips) and `yellow` vendor 7 (from 2024-12, 951k
+  trips) would silently understate duration.
+- **Hour-of-day / CRZ flow (`fct_trips_hourly_area`) from the main explorer view:** it has no zone or
+  borough grain, so it can't share the zone-month controls. It gets its own endpoint and view in M5.6
+  (10.41 MB, over §4's browser budget, which no longer applies behind the API).
+- **Origin-destination pairs (zone × zone):** ~14M rows/service, exceeds the §4 budget.
+
+**Coverage, suppression and break rules (encoded as data, evaluated by the API, never in the browser):**
+
+Every API response cell carries `usable` (bool), `reason_code`, `is_range` (bool), and `series_break` (bool)
+alongside the measure. The UI reads `/api/v1/catalog` to disable unsupported control combinations up front
+and renders suppressed cells as gaps with the reason string (never zeros):
+
+| `reason_code` | Trigger |
+|---|---|
+| `ok` | All rules satisfied; publish point (or range when `is_range = true`) |
+| `missing_period` | Service has no data in the period (e.g., `green` 2013) |
+| `incomplete_period` | `months_present < months_in_period` for `quarter` or `year` |
+| `below_95_pickup_gate` | Participating service's unrounded `known_share < 0.95` over the period (evaluated at the period's own grain per M4.0: `month`, `quarter` or `year`) |
+| `pre_handover_borough_share` | `ride_hail_share_pct` or `service_share_pct` on `borough`/`crz_area`/`zone` before `2019-02` |
+| `coordinate_era_no_zones` | `yellow` 2009-01..2010-12 on any non-citywide geography (`pickup_location_id` is null) |
+| `field_not_recorded` | Distance/money on pre-2019-02 `ride_hail` (`fhv`), `passengers` on `ride_hail`, `airport_fee` on `green` |
+| `baseline_below_1000` | `recovery_index` on `borough` when 2019 baseline month has `< 1,000` trips (Staten Island yellow/green) |
+| `zero_denominator` | Denominator is `0` or null |
+| `low_volume_zone` | Advisory flag (not suppressed, marked) for `zone` ratios with `< 50` denominator trips |
+
+Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count views, matching story 2) and
+`yellow` at `2026-06` (vendor 1 reporting change, matching story 3).
+
+**Snapshot contents (sizes measured 2026-12-21 against live Gold):**
+- `zone_month.parquet` — `pickup_month × pickup_location_id × series` combining `fct_trips_daily_zone` and
+  `fct_fhv_trips_monthly_classified`, ZSTD Parquet: **~5.0 MB** (~170k rows; the `fct_trips_daily_zone`
+  rollup alone is 4.96 MB for 146,463 rows; the classified `fhv` rollup is 0.21 MB for 49,457 rows), with
+  per-month coverage columns for the period-grain gates.
+- `hourly_area.parquet` — `fct_trips_hourly_area` as is: **10.41 MB**, 336,501 rows (M5.6).
+- `catalog.json` — metric catalog, zone lookup (`location_id`, `borough`, `zone`, `crz_area`) and constants
+  (`SPLIT_MONTH`, `GATE_THRESHOLD`, `MIN_BASELINE_TRIPS`, `YELLOW_SERIES_BREAK`, `BASELINE_YEAR`). The
+  constants move out of `ride_hail.py` into a module with no I/O, so the API can import them without MinIO
+  credentials (`ride_hail.py` imports `explore.connect`).
+- Zone maps keep using the static `site/extracts/taxi_zones.geojson` (214 KB).
+- Reconciled before the pointer moves: monthly totals per series match `monthly_trips.json` and
+  `fct_trips_daily_zone`; coverage matches `ride_hail.py`. A failed check leaves `current.json` on the old
+  snapshot.
+- ~16 MB in all, loaded into the API's memory; nothing in it is trip-level.
+
+**Acceptance criteria (owner to set before M5.2; they size the hosting and the cache):**
+
+| Criterion | Target | Why it matters |
+|---|---|---|
+| Uncached `/api/v1/series` latency, p95, warm instance | _TBD_ | Decides whether queries run per request or need precomputation |
+| Edge cache hit ratio for data responses | _TBD_ | How much traffic reaches the workstation at all, and how much of the explorer survives it being down |
+| Largest response body (`/api/v1/map` at zone grain) | _TBD_ | Bounds what reaches the browser now that §4's file budget doesn't apply |
+| Edge cache lifetime for data responses, and for `/api/v1/status` | _TBD_ | How long a new snapshot takes to show up vs how often the origin is hit |
+| Rate limit per client | _TBD_ | Protects a single small instance from one noisy client |
+| Behaviour when the API is down | _TBD_ | What `/explorer/` shows; story pages must be unaffected |
+
+**Steps:**
+- **M5.0** Semantic layer (above), [ADR 0002](adr/0002-explorer-serving.md) and the acceptance criteria —
+  **ADR rewritten 2026-12-21, awaiting approval**; hosting chosen 2026-12-21 (self-hosted, rented domain).
+- **M5.1** Cluster, domain and tunnel, before writing the API: k3s cluster up (§10 Phase 3); an image
+  registry the cluster can pull from; rent the domain and add it to Cloudflare; a hello-world Deployment and
+  Service in the API's namespace, published at `api.<domain>` by a `cloudflared` Deployment; add the Cache
+  Rule; confirm from a branch Preview URL that a `fetch` passes CORS, that a second request is a cache `HIT`,
+  and that a cached response is still served with the Deployment scaled to zero (`stale-if-error`).
+- **M5.2** Snapshot: `serving/explorer_snapshot` Dagster asset writing `zone_month.parquet` and
+  `catalog.json` to `serving/explorer/<snapshot_id>/`, reconciliation as above, then `current.json`. Offline
+  pytest fixtures plus live reconciliation.
+- **M5.3** API: `api/` FastAPI app (uv group `api`, its own Dockerfile, no Dagster): Pydantic request models
+  generated from the catalog, the endpoints above except `/hourly`, an in-memory DuckDB loaded from
+  `current.json` and swapped when it changes, ETag and `Cache-Control` from the snapshot id, structured logs,
+  `/api/healthz`. pytest against a fixture snapshot: every `reason_code`, 422s for unsupported combinations,
+  equivalence with `ride_hail.py` and the story extracts, concurrent requests during a snapshot swap. Deployed
+  to k3s with readiness gated on a loaded snapshot, memory limits from measurement, the MinIO key as a Secret;
+  runs locally with `uvicorn` for development.
+- **M5.4** Explorer page: `site/explorer/` (`index.html`, `explorer.css`, `explorer.js`, `state.mjs`,
+  `api.mjs`): controls built from `/api/v1/catalog`, URL query-state sync (`history.replaceState`),
+  Observable Plot time series / bar / zone choropleth, "Show the numbers" table, CSV download of the current
+  view, active caveats footnote, loading and API-down states; linked from home nav.
+- **M5.5** Verification and release: `node --test` (URL round-trip and sanitization, response rendering,
+  range formatting), pytest, a short load test against the acceptance criteria, Chrome at 320/375/768/1200 px
+  in light and dark, keyboard navigation, API-down state; branch preview verified, merged to `main`,
+  production verified twice a few minutes apart, recorded here with the measured latencies (plus README link).
+- **M5.6** Hour-of-day drill-down (use case 2): `hourly_area.parquet` in the snapshot, `/api/v1/hourly`, its
+  own view on `/explorer/`, released like M5.5.
 
 ## 12. Carry-over from `lakehouse`
 
@@ -1339,8 +1534,11 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
 
 - The workers.dev subdomain is the account default; pick a custom subdomain or domain (see "Domain name").
 - Should Silver live on R2 later (shareable dataset, future API)? Delta on object storage needs
-  conditional-write support; check delta-rs + R2 at that point.
-- Domain name.
+  conditional-write support; check delta-rs + R2 at that point. Not needed for M5: the self-hosted API reads
+  MinIO directly, including Silver for a later trip-level drill-down.
+- Domain name: being rented for the M5 API (2026-12-21). Whether the site moves to it too is still open.
+- Image registry for k3s (GHCR or one in the cluster): needed by M5.1; the migration plan may decide it first.
+- Homelab migration plan: link it from §10 Phase 3 once written.
 
 ## 14. Decision log
 
@@ -1590,3 +1788,24 @@ Compare plain modules plus DuckDB-WASM against a small Vite build. Recheck both 
   Rejected: publishing with a note (noisy lines on the page) and hiding them in the page only (the rule
   would live in JS, not in the extract). Same day: the borough gate checks each service's own coverage,
   not all three services, because each index depends only on its own service.
+- **2026-12-21 — v2 adds a read-only query API for the explorer; M5 rescoped around three use cases.** A
+  backend is also a learning goal, so each part must pass one test: a visitor would notice if it were static.
+  In scope: (1) the explorer query API (a few KB per view instead of a 9–13 MB DuckDB-WASM + Parquet download;
+  guardrails enforced on the server, not in editable browser code), (2) drill-down beyond the browser budget
+  (hour-of-day by area in M5, trip-level Silver later), (3) freshness tied to the pipeline (a Dagster-written
+  snapshot, its id the cache key). Rejected: accounts and saved views with writes (no visitor-facing reason
+  in a public, read-only study), short links (URL query state already shares views), and serving the story
+  pages dynamically. Gold is Parquet, not Delta, so the data version is a snapshot id behind a pointer
+  file, not a Delta table version. Serving design and hosting: [ADR 0002](adr/0002-explorer-serving.md)
+  (proposed). Hosting, same day: self-hosted (on k3s, see the next entry) behind a Cloudflare Tunnel on a rented
+  domain, not a Cloudflare Container ($5/month, and no Preview URLs for a Worker that runs one). Accepted: the
+  explorer's uptime is the workstation's, softened by the edge cache. Supersedes the static DuckDB-WASM
+  draft of ADR 0002 written earlier the same day.
+- **2026-12-21 — Deployment moves off Compose onto the homelab k3s cluster.** Every Flag Drop service
+  (Dagster webserver, daemon, code location; the M5 API and `cloudflared`) moves, as part of a larger homelab
+  migration with its own plan; §10 Phase 3 records what Flag Drop needs from it. Revises the §1 non-goal "no
+  cluster, no Kubernetes" to "no distributed compute": runs still fit on one machine, and only where services
+  run changes. Raised and accepted: the explorer's uptime now depends on the k3s server node as well as the
+  node running the pod (the server was down on 2026-12-21), and moving the pipeline brings its 15 GB run
+  memory, pinned local data and run-launcher choice into the migration. Order: the API goes first (M5) as
+  the cluster's first, stateless workload; Dagster stays on Compose until the migration plan moves it.
