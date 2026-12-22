@@ -1370,6 +1370,9 @@ on the homelab k3s cluster and published at `api.<domain>` through a Cloudflare 
 2026-12-21; a domain is rented for it; the API is the cluster's first workload, §10 Phase 3).
 Frontend stays plain HTML/ESM + Observable Plot. The first draft's static DuckDB-WASM design is option 1 there.
 
+**Building the API:** [m5_api_guide.md](m5_api_guide.md) breaks M5.3 (and spike M5.1 (a)) into ordered steps with
+test cases, and lists the contract questions to settle first.
+
 **API surface (draft; finalized in M5.2).** All `GET`, JSON, versioned under `/api/v1/`:
 
 | Endpoint | Returns | Use case |
@@ -1508,7 +1511,7 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
 - **M5.2** Snapshot: `serving/explorer_snapshot` Dagster asset writing `zone_month.parquet` and
   `catalog.json` to `serving/explorer/<snapshot_id>/`, reconciliation as above, then `current.json`. Offline
   pytest fixtures plus live reconciliation.
-- **M5.3** API: `api/` Quarkus app (Maven, own Dockerfile): requests validated against the catalog, the
+- **M5.3** API ([guide](m5_api_guide.md)): `api/` Quarkus app (Maven, own Dockerfile): requests validated against the catalog, the
   endpoints above except `/hourly`, an in-memory DuckDB loaded from `current.json` and swapped when it changes,
   ETag and `Cache-Control` from the snapshot id, structured logs, metrics, health checks. Tests on a fixture
   snapshot: `@QuarkusTest` for every `reason_code`, 422s for unsupported combinations and concurrent requests
