@@ -233,3 +233,6 @@ etl/dbt/.user.yml
 # Cloudflare Wrangler / cf CLI local state
 .wrangler/
 .cloudflare/
+
+# Quarkus
+.quarkus/
