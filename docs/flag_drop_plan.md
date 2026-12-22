@@ -196,7 +196,7 @@ TLC CloudFront ──► BRONZE  raw parquet files, as published (data/raw/{year
                         └──► explorer snapshot (v2, M5): serving/explorer/<snapshot_id>/ + current.json
                                    │   immutable Parquet tables, written by a Dagster asset
                                    ▼
-                             query API: FastAPI + in-memory DuckDB, read-only (ADR 0002)
+                             query API: Quarkus + in-memory DuckDB, read-only (ADR 0002)
                         │
                  Website on Cloudflare Workers: static story pages; /explorer/ fetches JSON from the API
 ```
@@ -220,7 +220,7 @@ which stays small.
 | Orchestration | Dagster + dagster-dbt | Polars assets and dbt models in one lineage graph; partitions, backfills, asset checks |
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
 | Serving data | Stories: small JSON extracts committed to `site/extracts/`. Explorer: versioned Parquet snapshot read by the query API (ADR 0002) | Stories stay static; the explorer gets a few KB per view instead of a 9–13 MB download |
-| Query API (v2) | Python, FastAPI + Pydantic, DuckDB in-process, read-only (ADR 0002) | Same engine and dialect as Gold; reuses the Python rules; requests validated against the semantic catalog |
+| Query API (v2) | Java 25, Quarkus 4.0.x, DuckDB embedded over JDBC, GraalVM native executable if the spike passes; read-only (ADR 0002) | Same engine and dialect as Gold; rules and constants arrive in the snapshot's catalog; modern Java is a learning goal |
 | Hosting | Cloudflare Workers (static assets); explorer API self-hosted on the homelab k3s cluster behind a Cloudflare Tunnel at `api.<domain>` (ADR 0002) | Static, no egress fees; the API reads MinIO directly, no open ports, no platform bill; Workers over Pages per Cloudflare's guidance for new projects |
 | Frontend | Plain HTML + Observable Plot, one page per story, no build step (ADR 0001; explorer ADR 0002) | Simplest thing that fits this phase; the M1 page already works this way |
 
@@ -406,7 +406,7 @@ flag-drop/
       dbt_project.yml
       profiles.yml                # env vars only, no secrets
       models/ seeds/ macros/ tests/
-  api/                            # M5 query API (ADR 0002): FastAPI app, Dockerfile; uv group `api`, no Dagster
+  api/                            # M5 query API (ADR 0002): Quarkus app, its own Maven project and Dockerfile
   tests/                          # pytest: standardize functions, assets, site extracts, API
   notebooks/                      # Jupyter exploration over Silver/Gold on MinIO (explore.ipynb)
   site/                           # static site: plain HTML + Observable Plot (docs/adr/0001-frontend.md)
@@ -1364,8 +1364,8 @@ track, so each part has to pass one test: a visitor would notice if it were stat
 3. **Freshness tied to the pipeline.** A Dagster-written snapshot reaches the explorer without a site
    deploy; its id is the ETag and the cache key.
 
-**Serving (ADR 0002, proposed 2026-12-21).** See [ADR 0002](adr/0002-explorer-serving.md). Python FastAPI +
-in-memory DuckDB over an immutable snapshot (`serving/explorer/<snapshot_id>/` + `current.json`), self-hosted
+**Serving (ADR 0002, proposed 2026-12-21).** See [ADR 0002](adr/0002-explorer-serving.md). Java 25 +
+Quarkus with an in-memory DuckDB over an immutable snapshot (`serving/explorer/<snapshot_id>/` + `current.json`), self-hosted
 on the homelab k3s cluster and published at `api.<domain>` through a Cloudflare Tunnel (owner's choice
 2026-12-21; a domain is rented for it; the API is the cluster's first workload, §10 Phase 3).
 Frontend stays plain HTML/ESM + Observable Plot. The first draft's static DuckDB-WASM design is option 1 there.
@@ -1379,7 +1379,8 @@ Frontend stays plain HTML/ESM + Observable Plot. The first draft's static DuckDB
 | `/api/v1/map` | One metric for every zone or borough in one period, same cell fields | 1 |
 | `/api/v1/hourly` | Hour-of-day profile by area | 2 |
 | `/api/v1/status` | Current `snapshot_id`, latest month per service, when it was built | 3 |
-| `/api/healthz` | Liveness and loaded snapshot | ops |
+
+Liveness and readiness use Quarkus's health endpoints, for the cluster only, not the public hostname.
 
 Unsupported combinations are a `422` naming the rule; supported requests always return `200`, with
 suppressed cells marked, never dropped or zeroed. Data responses carry `ETag: <snapshot_id>`.
@@ -1473,8 +1474,7 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
 - `hourly_area.parquet` — `fct_trips_hourly_area` as is: **10.41 MB**, 336,501 rows (M5.6).
 - `catalog.json` — metric catalog, zone lookup (`location_id`, `borough`, `zone`, `crz_area`) and constants
   (`SPLIT_MONTH`, `GATE_THRESHOLD`, `MIN_BASELINE_TRIPS`, `YELLOW_SERIES_BREAK`, `BASELINE_YEAR`). The
-  constants move out of `ride_hail.py` into a module with no I/O, so the API can import them without MinIO
-  credentials (`ride_hail.py` imports `explore.connect`).
+  snapshot builder writes them from `ride_hail.py`, so the Java API reads them as data and never redefines them.
 - Zone maps keep using the static `site/extracts/taxi_zones.geojson` (214 KB).
 - Reconciled before the pointer moves: monthly totals per series match `monthly_trips.json` and
   `fct_trips_daily_zone`; coverage matches `ride_hail.py`. A failed check leaves `current.json` on the old
@@ -1494,8 +1494,13 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
 
 **Steps:**
 - **M5.0** Semantic layer (above), [ADR 0002](adr/0002-explorer-serving.md) and the acceptance criteria —
-  **ADR rewritten 2026-12-21, awaiting approval**; hosting chosen 2026-12-21 (self-hosted, rented domain).
-- **M5.1** Cluster, domain and tunnel, before writing the API: k3s cluster up (§10 Phase 3); an image
+  **ADR rewritten 2026-12-21, awaiting approval**; hosting chosen 2026-12-21 (self-hosted, rented domain);
+  Java 25 + Quarkus chosen 2026-12-22.
+- **M5.1** Two spikes before writing the API. They are independent; (a) needs no cluster or domain.
+  (a) **Quarkus + DuckDB:** one endpoint over a synthetic 170k-row table, built in JVM and native modes and run
+  with a read-only root filesystem. Record memory, startup, query time and image size against the FastAPI
+  baseline (137 MB RSS, 3.5 ms per query; ADR 0002). Decides native mode or the JVM fallback.
+  (b) **Cluster, domain and tunnel:** k3s cluster up (§10 Phase 3); an image
   registry the cluster can pull from; rent the domain and add it to Cloudflare; a hello-world Deployment and
   Service in the API's namespace, published at `api.<domain>` by a `cloudflared` Deployment; add the Cache
   Rule; confirm from a branch Preview URL that a `fetch` passes CORS, that a second request is a cache `HIT`,
@@ -1503,13 +1508,14 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
 - **M5.2** Snapshot: `serving/explorer_snapshot` Dagster asset writing `zone_month.parquet` and
   `catalog.json` to `serving/explorer/<snapshot_id>/`, reconciliation as above, then `current.json`. Offline
   pytest fixtures plus live reconciliation.
-- **M5.3** API: `api/` FastAPI app (uv group `api`, its own Dockerfile, no Dagster): Pydantic request models
-  generated from the catalog, the endpoints above except `/hourly`, an in-memory DuckDB loaded from
-  `current.json` and swapped when it changes, ETag and `Cache-Control` from the snapshot id, structured logs,
-  `/api/healthz`. pytest against a fixture snapshot: every `reason_code`, 422s for unsupported combinations,
-  equivalence with `ride_hail.py` and the story extracts, concurrent requests during a snapshot swap. Deployed
-  to k3s with readiness gated on a loaded snapshot, memory limits from measurement, the MinIO key as a Secret;
-  runs locally with `uvicorn` for development.
+- **M5.3** API: `api/` Quarkus app (Maven, own Dockerfile): requests validated against the catalog, the
+  endpoints above except `/hourly`, an in-memory DuckDB loaded from `current.json` and swapped when it changes,
+  ETag and `Cache-Control` from the snapshot id, structured logs, metrics, health checks. Tests on a fixture
+  snapshot: `@QuarkusTest` for every `reason_code`, 422s for unsupported combinations and concurrent requests
+  during a snapshot swap; `@QuarkusIntegrationTest` for the native executable; pytest over HTTP for
+  equivalence with `ride_hail.py` and the story extracts. CI gains JDK 25 and the Maven build; Dependabot gains
+  Maven. Deployed to k3s with readiness gated on a loaded snapshot, memory limits from measurement, the MinIO
+  key as a Secret; runs locally in Quarkus dev mode.
 - **M5.4** Explorer page: `site/explorer/` (`index.html`, `explorer.css`, `explorer.js`, `state.mjs`,
   `api.mjs`): controls built from `/api/v1/catalog`, URL query-state sync (`history.replaceState`),
   Observable Plot time series / bar / zone choropleth, "Show the numbers" table, CSV download of the current
@@ -1809,3 +1815,10 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
   node running the pod (the server was down on 2026-12-21), and moving the pipeline brings its 15 GB run
   memory, pinned local data and run-launcher choice into the migration. Order: the API goes first (M5) as
   the cluster's first, stateless workload; Dagster stays on Compose until the migration plan moves it.
+- **2026-12-22 — The M5 API is Java 25 + Quarkus 4.0.x with embedded DuckDB, not Python + FastAPI.** Learning
+  modern Java and enterprise backend patterns is the reason; FastAPI was fast and small enough (137 MB RSS,
+  3.5 ms per query on a synthetic table). No rules are duplicated: constants arrive in `catalog.json`, gates
+  are DuckDB SQL, and pytest checks the API against `ride_hail.py` over HTTP. Target is a GraalVM native
+  executable, decided by the M5.1 spike; fallbacks are JVM mode, then Postgres. Rejected: Quack (needs DuckDB
+  at both ends, beta), Go, Scala, and Quarkus 3.40 LTS (a major migration later for a project with no
+  existing code). Cost accepted: a second toolchain in the repo, on top of k3s and the tunnel in one milestone.

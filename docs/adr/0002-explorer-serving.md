@@ -1,6 +1,7 @@
 # ADR 0002: Explorer serving: read-only query API over a Gold snapshot, plain HTML frontend
 
-- Status: proposed (rewritten 2026-12-21; the first draft the same day chose a static DuckDB-WASM explorer)
+- Status: proposed (rewritten 2026-12-21; the first draft the same day chose a static DuckDB-WASM explorer;
+  API language changed from Python to Java 2026-12-22)
 - Date: 2026-12-21
 - Milestone: M5 (data explorer)
 - Supersedes: none (extends [ADR 0001](0001-frontend.md) for `/explorer/`)
@@ -56,9 +57,38 @@ The whole explorer snapshot is ~16 MB: small enough to hold in memory in one pro
    guardrail logic and semantic catalog live in Python (`ride_hail.py`, constants) and would be rewritten in
    TypeScript against SQLite, a second implementation to keep in step; D1 cannot read Gold Parquet or Silver
    Delta, so use case 2's trip-level drill-down is out.
-4. **Query API in Python (FastAPI + DuckDB) over a versioned Gold snapshot.** Same engine and SQL dialect as
-   Gold; reuses the Python catalog and rules; can later query Delta/Parquet on object storage for use case 2.
-   Costs: a container to host and keep running (see Hosting).
+4. **Query API in a container, with DuckDB embedded, over a versioned Gold snapshot.** Same engine and SQL
+   dialect as Gold; the catalog and constants arrive as data (`catalog.json`), so the API's language is a
+   free choice; can later query Delta/Parquet on object storage for use case 2. Costs: a container to host
+   and keep running (see Hosting).
+
+### API language and framework
+
+The API validates requests against `catalog.json`, runs DuckDB SQL and returns JSON. DuckDB does the heavy
+work in every language, so this is mostly a choice of what to learn.
+
+| | For | Against |
+|---|---|---|
+| Python + FastAPI | Familiar; least friction; measured at 137 MB RSS and 3.5 ms per query on a synthetic 170k-row table (2026-12-21) | Little new to learn beyond the backend concepts |
+| **Java 25 + Quarkus** | Modern Java and enterprise backend patterns, the owner's learning goal; health checks, metrics and typed config built for Kubernetes; GraalVM native executables | Second toolchain in the repo; heap and DuckDB's native memory must be budgeted together; DuckDB under Quarkus native is unproven |
+| Go | Small binary, explicit concurrency and cancellation | cgo build for DuckDB; doesn't serve the Java goal |
+| Scala | JVM, near Spark | Functional effect stacks are a large subject of their own; fragmented ecosystem |
+
+**Quarkus version:** 4.0.x (latest) rather than 3.40 LTS. There is no existing code to protect, and starting on
+3.x means a major migration later. Move to the first 4.x LTS when it ships.
+
+### Database access
+
+1. **Embedded DuckDB over JDBC.** No network, credentials or second service; each pod holds its own copy of an
+   immutable snapshot. DuckDB documents GraalVM native-image support, and drivers newer than 1.5.5 ship the
+   metadata it needs. No Quarkus extension or guide was found.
+2. **Quack (DuckDB's client-server protocol).** Rejected: both ends are DuckDB instances, so the API would still
+   embed DuckDB and also load an extension and depend on a second server. Its FAQ calls it beta, and its default
+   authorization lets any client with the token read and write everything.
+3. **Postgres loaded by Dagster.** Mature driver, pooling and native support, but a database needed on every
+   request and the rules in a second SQL dialect. Kept as the last fallback.
+
+Java, Quarkus and DuckDB facts checked 2026-12-21/22 against quarkus.io, duckdb.org and the duckdb-java repo.
 
 ### Data version (use case 3)
 
@@ -93,14 +123,19 @@ explorer grows past one page or needs multi-panel cross-filtering state.
 
 ## Decision (proposed)
 
-- **Serving: option 4**, a read-only Python query API (FastAPI, Pydantic, DuckDB in-process) for
-  `/explorer/` only. Story pages stay static.
+- **Serving: option 4**, a read-only query API for `/explorer/` only, in **Java 25 + Quarkus 4.0.x** (Maven,
+  exact versions pinned) with **DuckDB embedded over JDBC**. Story pages stay static.
+- **Develop in JVM mode, deploy a GraalVM native executable**, if the M5.1 spike passes. Native builds run in
+  the Quarkus builder container on the workstation or in CI, never on the cluster. DuckDB's native library
+  ships as a file beside the executable, not embedded and extracted at startup. Fallbacks, in order: JVM
+  mode with embedded DuckDB (no code change), then Quarkus with Postgres.
 - **Requests are validated against the semantic catalog** (plan M5.0). An unsupported combination of
   metric, service, geography and grain is a `422` with a reason; a supported request whose cells fail a
   guardrail is a `200` whose cells carry `usable = false` and a `reason_code`. The browser never computes a
   guardrail.
 - **Data: immutable snapshot directories plus `current.json`**, written by a Dagster asset from Gold. The
-  API loads a snapshot into an in-memory DuckDB at startup and swaps to a new one when the pointer changes.
+  API downloads a snapshot with an S3 client (no DuckDB extension to load at run time), loads it into an
+  in-memory DuckDB at startup and swaps to a new one when the pointer changes.
   The snapshot id is the ETag and part of the cache key.
 - **Hosting: H1, self-hosted on the homelab behind a Cloudflare Tunnel, on a rented domain** (owner's choice,
   2026-12-21), **deployed on the homelab k3s cluster** (same day; part of the move off Compose, plan §10
@@ -109,9 +144,11 @@ explorer grows past one page or needs multi-panel cross-filtering state.
   over the LAN, so there is no R2 copy and no recurring platform cost. `cloudflared` makes an outbound-only
   connection: no port is opened on the home network.
   - The readiness probe fails until a snapshot is loaded, so a rolling update or a restart never routes
-    traffic to a pod with no data. Liveness is separate (`/api/healthz` answers while loading).
-  - Memory requests and limits are sized from the loaded snapshot (~16 MB of data, DuckDB overhead
-    measured in M5.3). The image comes from a registry k3s can pull from (plan §13).
+    traffic to a pod with no data. Liveness is separate and passes while loading. Both come from Quarkus's
+    health extension and are not published through the tunnel.
+  - The memory limit covers the Java heap, runtime overhead and DuckDB's `memory_limit` together, plus two
+    snapshots during a swap. DuckDB's `threads` and `memory_limit` are set explicitly, not detected. The
+    image comes from a registry k3s can pull from (plan §13).
   - Public hostname `api.<domain>`, a different origin from the site, so the API sends CORS headers for the
     site's origins only (production and the Worker's Preview URLs). Plain `GET` without custom headers stays
     a CORS "simple request", so no preflight.
@@ -120,7 +157,7 @@ explorer grows past one page or needs multi-panel cross-filtering state.
     `stale-if-error` lets the edge answer cached views while the API is down.
   - Least privilege: a MinIO access key that can only read `serving/explorer/`, held in a Kubernetes
     Secret; no Postgres access; the pod runs as a non-root user with a read-only root filesystem, in its
-    own namespace.
+    own namespace. The only writable path is a small `emptyDir` for the snapshot download.
 - **Frontend: plain HTML/ESM + Observable Plot**, fetching JSON from `api.<domain>`.
 - **Development and production run the same image**; only the public origin and the CORS allowlist differ.
 
@@ -136,9 +173,14 @@ explorer grows past one page or needs multi-panel cross-filtering state.
 - The domain also answers the plan's open question about the site's address; moving the site to it is a
   separate decision.
 - One implementation of the rules: the snapshot builder computes coverage with the existing Python
-  (`ride_hail.py`), and the API evaluates period-grain gates in DuckDB SQL from the snapshot. The API must
-  not import `ride_hail.py` as it stands (it imports `explore.connect`, which needs MinIO credentials); the
-  constants move to a module with no I/O.
+  (`ride_hail.py`) and writes the constants into `catalog.json`; the API evaluates period-grain gates in
+  DuckDB SQL from the snapshot and holds no rule constants of its own. pytest calls the running API over
+  HTTP to prove it matches `ride_hail.py`.
+- The repo gains a second language: a Maven project in `api/`, a JDK 25 in CI and on the workstation (JDK 21
+  today), Java linting, and Maven updates in Dependabot. Quarkus 4.0.x needs prompt upgrades because non-LTS
+  releases are patched only briefly.
+- Native mode adds its own failures (code reached only by reflection or JNI is left out), so releases are
+  tested against the native executable, not only on the JVM.
 - The explorer depends on the API: while it loads or is down, `/explorer/` shows a loading or an error state;
   story pages are unaffected.
 - First view costs a few KB of JSON instead of 9–13 MB, and repeated views are edge-cache hits keyed by
