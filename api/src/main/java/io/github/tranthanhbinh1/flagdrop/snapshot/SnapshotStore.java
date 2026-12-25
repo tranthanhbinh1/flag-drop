@@ -26,7 +26,9 @@ public class SnapshotStore {
 
     @PreDestroy
     void close() throws SQLException {
-        currentSnapshot.close();
+        if (currentSnapshot != null) {
+            currentSnapshot.close();
+        }
     }
 
     public String snapshotId() {
