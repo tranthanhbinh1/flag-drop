@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.time.YearMonth;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -21,9 +23,9 @@ class SnapshotTest {
                 """;
 
         try (var snapshot = Snapshot.load("fixture-1", FIXTURE);
-             var connection = snapshot.connect();
-             var statement = connection.prepareStatement(sql);
-             var rows = statement.executeQuery()) {
+                var connection = snapshot.connect();
+                var statement = connection.prepareStatement(sql);
+                var rows = statement.executeQuery()) {
             assertTrue(rows.next());
             assertEquals(900, rows.getLong(1));
         }
@@ -38,12 +40,25 @@ class SnapshotTest {
                 """;
 
         try (var snapshot = Snapshot.load("fixture-1", FIXTURE);
-             var connection = snapshot.connect();
-             var statement = connection.prepareStatement(sql);
-             var rows = statement.executeQuery()) {
+                var connection = snapshot.connect();
+                var statement = connection.prepareStatement(sql);
+                var rows = statement.executeQuery()) {
             assertTrue(rows.next());
             assertEquals(0, rows.getLong(1));
             assertTrue(rows.wasNull());
+        }
+    }
+
+    @Test
+    void reportsTheLatestMonthPerService() throws SQLException {
+        try (var snapshot = Snapshot.load("fixture-1", FIXTURE)) {
+            assertEquals(
+                    Map.of(
+                            "yellow", YearMonth.of(2019, 6),
+                            "green", YearMonth.of(2019, 6),
+                            "ride_hail", YearMonth.of(2019, 6),
+                            "car_service", YearMonth.of(2019, 2)),
+                    snapshot.latestMonths());
         }
     }
 }
