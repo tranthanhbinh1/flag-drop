@@ -220,7 +220,7 @@ which stays small.
 | Orchestration | Dagster + dagster-dbt | Polars assets and dbt models in one lineage graph; partitions, backfills, asset checks |
 | Ingestion | Dagster asset with plain `httpx` download | Files are already clean parquet; dlt adds little here (revisit if adding API sources) |
 | Serving data | Stories: small JSON extracts committed to `site/extracts/`. Explorer: versioned Parquet snapshot read by the query API (ADR 0002) | Stories stay static; the explorer gets a few KB per view instead of a 9–13 MB download |
-| Query API (v2) | Java 25, Quarkus 4.0.x, DuckDB embedded over JDBC, GraalVM native executable if the spike passes; read-only (ADR 0002) | Same engine and dialect as Gold; rules and constants arrive in the snapshot's catalog; modern Java is a learning goal |
+| Query API (v2) | Java 25, Quarkus 4.0.x, DuckDB embedded over JDBC, JVM mode; read-only (ADR 0002) | Same engine and dialect as Gold; rules and constants arrive in the snapshot's catalog; modern Java is a learning goal |
 | Hosting | Cloudflare Workers (static assets); explorer API self-hosted on the homelab k3s cluster behind a Cloudflare Tunnel at `api.<domain>` (ADR 0002) | Static, no egress fees; the API reads MinIO directly, no open ports, no platform bill; Workers over Pages per Cloudflare's guidance for new projects |
 | Frontend | Plain HTML + Observable Plot, one page per story, no build step (ADR 0001; explorer ADR 0002) | Simplest thing that fits this phase; the M1 page already works this way |
 
@@ -1503,6 +1503,7 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
   (a) **Quarkus + DuckDB:** one endpoint over a synthetic 170k-row table, built in JVM and native modes and run
   with a read-only root filesystem. Record memory, startup, query time and image size against the FastAPI
   baseline (137 MB RSS, 3.5 ms per query; ADR 0002). Decides native mode or the JVM fallback.
+  **Done 2026-12-25 except query time: JVM mode chosen**, results in ADR 0002; measure query time with `/series`.
   (b) **Cluster, domain and tunnel:** k3s cluster up (§10 Phase 3); an image
   registry the cluster can pull from; rent the domain and add it to Cloudflare; a hello-world Deployment and
   Service in the API's namespace, published at `api.<domain>` by a `cloudflared` Deployment; add the Cache
@@ -1515,7 +1516,7 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
   endpoints above except `/hourly`, an in-memory DuckDB loaded from `current.json` and swapped when it changes,
   ETag and `Cache-Control` from the snapshot id, structured logs, metrics, health checks. Tests on a fixture
   snapshot: `@QuarkusTest` for every `reason_code`, 422s for unsupported combinations and concurrent requests
-  during a snapshot swap; `@QuarkusIntegrationTest` for the native executable; pytest over HTTP for
+  during a snapshot swap; `@QuarkusIntegrationTest` for the packaged app; pytest over HTTP for
   equivalence with `ride_hail.py` and the story extracts. CI gains JDK 25 and the Maven build; Dependabot gains
   Maven. Deployed to k3s with readiness gated on a loaded snapshot, memory limits from measurement, the MinIO
   key as a Secret; runs locally in Quarkus dev mode.
@@ -1825,3 +1826,6 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
   executable, decided by the M5.1 spike; fallbacks are JVM mode, then Postgres. Rejected: Quack (needs DuckDB
   at both ends, beta), Go, Scala, and Quarkus 3.40 LTS (a major migration later for a project with no
   existing code). Cost accepted: a second toolchain in the repo, on top of k3s and the tunnel in one milestone.
+- **2026-12-25 — The M5 API is deployed in JVM mode, not as a native executable.** The M5.1 (a) spike showed that
+  native works with DuckDB (~110 MB vs ~269 MB of memory, 159 MB vs 475 MB image, under 0.2 s vs ~1 s startup),
+  but it needed native-only fixes that the JVM tests can't check. One long-running pod gains little from it.

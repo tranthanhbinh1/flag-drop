@@ -1,7 +1,7 @@
 # ADR 0002: Explorer serving: read-only query API over a Gold snapshot, plain HTML frontend
 
 - Status: proposed (rewritten 2026-12-21; the first draft the same day chose a static DuckDB-WASM explorer;
-  API language changed from Python to Java 2026-12-22)
+  API language changed from Python to Java 2026-12-22; JVM mode chosen over native 2026-12-25)
 - Date: 2026-12-21
 - Milestone: M5 (data explorer)
 - Supersedes: none (extends [ADR 0001](0001-frontend.md) for `/explorer/`)
@@ -70,7 +70,7 @@ work in every language, so this is mostly a choice of what to learn.
 | | For | Against |
 |---|---|---|
 | Python + FastAPI | Familiar; least friction; measured at 137 MB RSS and 3.5 ms per query on a synthetic 170k-row table (2026-12-21) | Little new to learn beyond the backend concepts |
-| **Java 25 + Quarkus** | Modern Java and enterprise backend patterns, the owner's learning goal; health checks, metrics and typed config built for Kubernetes; GraalVM native executables | Second toolchain in the repo; heap and DuckDB's native memory must be budgeted together; DuckDB under Quarkus native is unproven |
+| **Java 25 + Quarkus** | Modern Java and enterprise backend patterns, the owner's learning goal; health checks, metrics and typed config built for Kubernetes; GraalVM native executables | Second toolchain in the repo; heap and DuckDB's native memory must be budgeted together; DuckDB under Quarkus native needs extra configuration (M5.1 spike) |
 | Go | Small binary, explicit concurrency and cancellation | cgo build for DuckDB; doesn't serve the Java goal |
 | Scala | JVM, near Spark | Functional effect stacks are a large subject of their own; fragmented ecosystem |
 
@@ -125,10 +125,23 @@ explorer grows past one page or needs multi-panel cross-filtering state.
 
 - **Serving: option 4**, a read-only query API for `/explorer/` only, in **Java 25 + Quarkus 4.0.x** (Maven,
   exact versions pinned) with **DuckDB embedded over JDBC**. Story pages stay static.
-- **Develop in JVM mode, deploy a GraalVM native executable**, if the M5.1 spike passes. Native builds run in
-  the Quarkus builder container on the workstation or in CI, never on the cluster. DuckDB's native library
-  ships as a file beside the executable, not embedded and extracted at startup. Fallbacks, in order: JVM
-  mode with embedded DuckDB (no code change), then Quarkus with Postgres.
+- **Develop and deploy in JVM mode** (decided 2026-12-25, after the M5.1 (a) spike). A GraalVM native executable
+  works and is smaller, but the API is one long-running pod, so faster startup and about 160 MB less memory
+  don't justify the extra build steps and native-only failures. Revisit if memory on the node becomes a
+  constraint. If embedded DuckDB fails later, the fallback is Quarkus with Postgres.
+
+  | 170,424-row synthetic table (4 columns), read-only container | Native | JVM (default settings) |
+  |---|---|---|
+  | Startup | 0.04–0.19 s | 1.0–1.1 s |
+  | Memory (RSS) after 200 requests | ~110 MB | ~269 MB |
+  | Image size | 159 MB | 475 MB |
+
+  Query time was not measured: `/status` runs no SQL per request. Native needed DuckDB's `DuckDBNative` class
+  initialized at run time, its library shipped beside the executable, and Jackson's snake_case strategy registered
+  for reflection. One gap remains there: DuckDB errors surface as `NoSuchMethodError` until the
+  `SQLException(String)` constructor is registered for JNI.
+- **`/tmp` must be writable and executable in JVM mode**, because the DuckDB driver unpacks its library there and
+  loads it. A Docker `--tmpfs /tmp` needs the `exec` option; a Kubernetes `emptyDir` is still to be tested.
 - **Requests are validated against the semantic catalog** (plan M5.0). An unsupported combination of
   metric, service, geography and grain is a `422` with a reason; a supported request whose cells fail a
   guardrail is a `200` whose cells carry `usable = false` and a `reason_code`. The browser never computes a
@@ -157,7 +170,7 @@ explorer grows past one page or needs multi-panel cross-filtering state.
     `stale-if-error` lets the edge answer cached views while the API is down.
   - Least privilege: a MinIO access key that can only read `serving/explorer/`, held in a Kubernetes
     Secret; no Postgres access; the pod runs as a non-root user with a read-only root filesystem, in its
-    own namespace. The only writable path is a small `emptyDir` for the snapshot download.
+    own namespace. The only writable paths are small `emptyDir` volumes: one for the snapshot download, one for `/tmp`.
 - **Frontend: plain HTML/ESM + Observable Plot**, fetching JSON from `api.<domain>`.
 - **Development and production run the same image**; only the public origin and the CORS allowlist differ.
 
@@ -179,8 +192,8 @@ explorer grows past one page or needs multi-panel cross-filtering state.
 - The repo gains a second language: a Maven project in `api/`, a JDK 25 in CI and on the workstation (JDK 21
   today), Java linting, and Maven updates in Dependabot. Quarkus 4.0.x needs prompt upgrades because non-LTS
   releases are patched only briefly.
-- Native mode adds its own failures (code reached only by reflection or JNI is left out), so releases are
-  tested against the native executable, not only on the JVM.
+- Tests and production both run on the JVM. Going back to native would mean testing releases against the native
+  executable too, because code reached only by reflection or JNI is left out.
 - The explorer depends on the API: while it loads or is down, `/explorer/` shows a loading or an error state;
   story pages are unaffected.
 - First view costs a few KB of JSON instead of 9–13 MB, and repeated views are edge-cache hits keyed by

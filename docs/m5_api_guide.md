@@ -27,10 +27,10 @@ Dagster (Python, M5.2)                    Quarkus API (Java, this guide)
 | 7    | `/map`                                     | Reuse                                         | 6       |
 | 8    | ETag, caching, CORS                          | HTTP                                          | 4       |
 | 9    | Snapshots from MinIO, swapped live           | S3, scheduling, concurrency, readiness        | 2, 8    |
-| 10   | Metrics, native build, CI, deploy            | Operations                                    | 9       |
+| 10   | Metrics, CI, deploy                          | Operations                                    | 9       |
 
 Steps 1–8 need only a small test file, so neither MinIO nor the Dagster asset (M5.2) blocks you.
-`/hourly` is M5.6 and repeats the same pattern. Do the native check in step 2 early: it is the M5.1 (a) spike.
+`/hourly` is M5.6 and repeats the same pattern. The M5.1 (a) native check in step 2 is done.
 
 ## Settle these first
 
@@ -202,10 +202,8 @@ Zones 4 and 74 are in Manhattan. Zone 265 is "outside NYC", so it counts citywid
 **Done when** a plain JUnit test (no `@QuarkusTest`) loads the fixture and gets 900 trips for 2018-12 without
 `unknown_base`, and `/status` reports `fixture-1`.
 
-**Then do the M5.1 (a) spike.** Build native with
-`./mvnw package -Dnative -Dquarkus.native.container-build=true` (_untested_), run it, and record memory, startup, query time
-and image size as the plan asks. If DuckDB won't work in native mode, you want to know now. The ADR's fallback is JVM
-mode, with no code change.
+**M5.1 (a) spike: done 2026-12-25.** Native works with DuckDB but needs extra configuration, so the API is deployed
+in JVM mode. Measurements and reasons are in [ADR 0002](adr/0002-explorer-serving.md).
 
 Read: [Configuration mappings](https://quarkus.io/guides/config-mappings), [DuckDB Java client](https://duckdb.org/docs/stable/clients/java).
 
@@ -438,7 +436,7 @@ Read: [Scheduler](https://quarkus.io/guides/scheduler), [SmallRye Health](https:
   `MaxRAMPercentage` through `JAVA_OPTS_APPEND`, and count DuckDB's `memory_limit` twice, for the swap.
 - **CI.** Add a job with JDK 25 that runs `./mvnw -B verify` in `api/`, and a `maven` entry for `/api` in
   `.github/dependabot.yml`.
-- **Test what you ship.** If you deploy native, run the `@QuarkusIntegrationTest`s against the native executable.
+- **Test what you ship.** Run the `@QuarkusIntegrationTest`s against the packaged app (JVM mode, ADR 0002).
 - **Deploy** following the plan (M5.1 (b), M5.3) and ADR 0002: read-only filesystem, non-root user, readiness probe,
   MinIO key in a Secret.
 
@@ -447,7 +445,7 @@ Read: [Scheduler](https://quarkus.io/guides/scheduler), [SmallRye Health](https:
 - [ ] Open questions settled and recorded in the plan
 - [X] 1. `/status` with fixed data
 - [ ] 2. DuckDB from a fixture
-- [ ] 2b. Native spike measured (M5.1 a)
+- [x] 2b. Native spike measured (M5.1 a): JVM mode chosen; query time still to measure in step 4
 - [ ] 3. `/catalog`, and its shape agreed for M5.2
 - [ ] 4. `/series`: monthly citywide `trips`
 - [ ] 5. Guardrails and `ride_hail_share_pct`
