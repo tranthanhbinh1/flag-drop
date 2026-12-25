@@ -426,8 +426,7 @@ Read: [Scheduler](https://quarkus.io/guides/scheduler), [SmallRye Health](https:
 
 ## Step 10: Ready to run
 
-- **Match Python.** Run the API on a real snapshot and compare it over HTTP with `site/extracts/`. Good first checks:
-  | Request                                           | Expect             |
+- **Match Python.** Run the API on a real snapshot and compare it over HTTP with `site/extracts/`. Good first checks:| Request                                           | Expect             |
   | ------------------------------------------------- | ------------------ |
   | `trips`, `yellow`, 2024-01                    | 2,927,530          |
   | `ride_hail_share_pct`, citywide, 2018-12        | 70.9626 to 72.8838 |
@@ -446,7 +445,7 @@ Read: [Scheduler](https://quarkus.io/guides/scheduler), [SmallRye Health](https:
 ## Progress
 
 - [ ] Open questions settled and recorded in the plan
-- [ ] 1. `/status` with fixed data
+- [X] 1. `/status` with fixed data
 - [ ] 2. DuckDB from a fixture
 - [ ] 2b. Native spike measured (M5.1 a)
 - [ ] 3. `/catalog`, and its shape agreed for M5.2
