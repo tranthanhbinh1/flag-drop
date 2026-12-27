@@ -440,11 +440,11 @@ Read: [Scheduler](https://quarkus.io/guides/scheduler), [SmallRye Health](https:
 
 ## Progress
 
-- [x] Open questions settled and recorded in the plan
+- [X] Open questions settled and recorded in the plan
 - [X] 1. `/status` with fixed data
-- [ ] 2. DuckDB from a fixture
-- [x] 2b. Native spike measured (M5.1 a): JVM mode chosen; query time still to measure in step 4
-- [ ] 3. `/catalog`, and its shape agreed for M5.2
+- [X] 2. DuckDB from a fixture
+- [X] 2b. Native spike measured (M5.1 a): JVM mode chosen; query time still to measure in step 4
+- [X] 3. `/catalog`, and its shape agreed for M5.2
 - [ ] 4. `/series`: monthly citywide `trips`
 - [ ] 5. Guardrails and `ride_hail_share_pct`
 - [ ] 6. All grains, places and metrics
