@@ -1,5 +1,6 @@
 package io.github.tranthanhbinh1.flagdrop.snapshot;
 
+import io.github.tranthanhbinh1.flagdrop.catalog.Catalog;
 import io.quarkus.runtime.StartupEvent;
 
 import java.time.YearMonth;
@@ -10,18 +11,21 @@ import java.time.Instant;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import tools.jackson.databind.ObjectMapper;
 
 @ApplicationScoped
 public class SnapshotStore {
     private final ExplorerConfig explorerConfig;
+    private final ObjectMapper mapper;
     private Snapshot currentSnapshot;
 
-    SnapshotStore(ExplorerConfig explorerConfig) {
+    SnapshotStore(ExplorerConfig explorerConfig, ObjectMapper mapper) {
         this.explorerConfig = explorerConfig;
+        this.mapper = mapper;
     }
 
     void onStart(@Observes StartupEvent event) throws SQLException {
-        currentSnapshot = Snapshot.load(explorerConfig.snapshotId(), explorerConfig.snapshotFolder());
+        currentSnapshot = Snapshot.load(explorerConfig.snapshotId(), explorerConfig.snapshotFolder(), mapper);
     }
 
     @PreDestroy
@@ -37,6 +41,10 @@ public class SnapshotStore {
 
     public Map<String, YearMonth> latestMonths() {
         return currentSnapshot.latestMonths();
+    }
+
+    public Catalog catalog() {
+        return currentSnapshot.catalog();
     }
 
     public Instant builtAt() {

@@ -1,0 +1,14 @@
+{
+  "constants": {"split_month": "2019-02", "gate_threshold": 0.95, "min_baseline_trips": 1000,
+                "yellow_series_break": "2026-06", "baseline_year": 2019},
+  "metrics": [
+    {"id": "trips", "services": ["all", "yellow", "green", "ride_hail"],
+     "geographies": ["citywide", "borough", "crz_area", "zone"], "grains": ["month", "quarter", "year"]},
+    {"id": "ride_hail_share_pct", "services": ["ride_hail"],
+     "geographies": ["citywide", "borough", "crz_area", "zone"], "grains": ["month", "quarter", "year"]}
+  ],
+  "zones": [
+    {"location_id": 4, "borough": "Manhattan", "zone": "Alphabet City", "crz_area": "inside"},
+    {"location_id": 74, "borough": "Manhattan", "zone": "East Harlem North", "crz_area": "outside"}
+  ]
+}
