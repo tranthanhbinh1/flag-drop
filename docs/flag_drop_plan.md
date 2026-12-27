@@ -1385,7 +1385,7 @@ test cases, and lists the contract questions to settle first.
 
 Liveness and readiness use Quarkus's health endpoints, for the cluster only, not the public hostname.
 
-Unsupported combinations are a `422` naming the rule; supported requests always return `200`, with
+Malformed input and unsupported combinations are both a `400` naming the rule; supported requests always return `200`, with
 suppressed cells marked, never dropped or zeroed. Data responses carry `ETag: <snapshot_id>`.
 
 #### M5.0 Semantic layer
@@ -1412,7 +1412,7 @@ Where `D = yellow + green + ride_hail` (matches M4.0).
 | Time grain | `month` (default), `quarter`, `year` | `quarter` requires all 3 months present; `year` requires all 12 months present for complete-period counts, shares and coverage gates (M4.0) |
 | Date range | `start`..`end` (months, `YYYY-MM`) | Synced to URL query string; default `2015-01` → latest |
 | Geography | `citywide`, `borough`, `crz_area`, `zone` | `citywide` keeps all trips (incl. null, 1, 264, 265); `borough` covers zones 2–263 (excludes Newark zone 1, noted separately); `crz_area` uses `stg_taxi_zones.crz_area` (`inside`, `boundary`, `outside`, `unknown`); `zone` covers mapped outlines 1–263 |
-| Service | `all` (total across active series), `yellow`, `green`, `ride_hail` | `car_service` optionally toggleable in trip-count views only (disabled on share, recovery, distance, money and passenger metrics) |
+| Service | `all` (every trip: yellow, green, ride-hail, `car_service` from 2019-02, `unknown_base` before; `missing_period` if any service active in the period has no data), `yellow`, `green`, `ride_hail` | `car_service` is never selectable alone; it counts only in `all`, for trip-count metrics |
 
 **Allowed metrics** (additive sums + exact ratios over matching row populations):
 
@@ -1448,6 +1448,10 @@ Where `D = yellow + green + ride_hail` (matches M4.0).
 - **Origin-destination pairs (zone × zone):** ~14M rows/service, exceeds the §4 budget.
 
 **Coverage, suppression and break rules (encoded as data, evaluated by the API, never in the browser):**
+
+The gate applies to boroughs, areas and zones, never citywide. When several codes apply, the most permanent wins:
+`coordinate_era_no_zones`, `field_not_recorded`, `pre_handover_borough_share`, `missing_period`, `incomplete_period`,
+`below_95_pickup_gate`, `baseline_below_1000`, `zero_denominator`, then `low_volume_zone`.
 
 Every API response cell carries `usable` (bool), `reason_code`, `is_range` (bool), and `series_break` (bool)
 alongside the measure. The UI reads `/api/v1/catalog` to disable unsupported control combinations up front
@@ -1515,7 +1519,7 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
 - **M5.3** API ([guide](m5_api_guide.md)): `api/` Quarkus app (Maven, own Dockerfile): requests validated against the catalog, the
   endpoints above except `/hourly`, an in-memory DuckDB loaded from `current.json` and swapped when it changes,
   ETag and `Cache-Control` from the snapshot id, structured logs, metrics, health checks. Tests on a fixture
-  snapshot: `@QuarkusTest` for every `reason_code`, 422s for unsupported combinations and concurrent requests
+  snapshot: `@QuarkusTest` for every `reason_code`, 400s for malformed and unsupported requests and concurrent requests
   during a snapshot swap; `@QuarkusIntegrationTest` for the packaged app; pytest over HTTP for
   equivalence with `ride_hail.py` and the story extracts. CI gains JDK 25 and the Maven build; Dependabot gains
   Maven. Deployed to k3s with readiness gated on a loaded snapshot, memory limits from measurement, the MinIO
@@ -1829,3 +1833,11 @@ Series breaks carried as metadata: `yellow` at `2020-01` (COVID break in count v
 - **2026-12-25 — The M5 API is deployed in JVM mode, not as a native executable.** The M5.1 (a) spike showed that
   native works with DuckDB (~110 MB vs ~269 MB of memory, 159 MB vs 475 MB image, under 0.2 s vs ~1 s startup),
   but it needed native-only fixes that the JVM tests can't check. One long-running pod gains little from it.
+- **2026-12-27 — M5 API contract questions settled.** (1) The 95% pickup gate covers boroughs, areas and zones, not
+  citywide, matching `ride_hail.py` and the stories. (2) Data URLs carry `snapshot=<id>`, because the edge cache keys on
+  the URL, not the ETag; long cache lifetimes only when the id is the loaded one. (3) A cell shows one reason, the
+  most permanent first (M5.0). (4) `service=all` counts every trip, including `car_service` and, before 2019-02,
+  `unknown_base`, as one exact number like the home page total; if any active service has no data the cell is
+  `missing_period` (car services end at 2026-08 while the others reach 2026-09, so a partial sum would show a false
+  drop). (5) Malformed and unsupported requests both return `400`, told apart by `rule` in the body; replaces the
+  earlier `422`.

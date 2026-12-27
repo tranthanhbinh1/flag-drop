@@ -21,7 +21,7 @@ Dagster (Python, M5.2)                    Quarkus API (Java, this guide)
 | 1    | `/status` with fixed data                  | Resources, records, injection, tests          | nothing |
 | 2    | DuckDB loaded from a fixture                 | JDBC, `try`-with-resources, config, startup | 1       |
 | 3    | `/catalog`                                 | Reading JSON into typed objects               | 2       |
-| 4    | `/series` for `trips`, monthly, citywide | Parameters, SQL binding, 400 and 422          | 3       |
+| 4    | `/series` for `trips`, monthly, citywide | Parameters, SQL binding, 400 errors           | 3       |
 | 5    | Guardrails and shares                        | Enums, pure functions, unit tests             | 4       |
 | 6    | Quarters, places, more metrics               | Growing a design without copy-paste           | 5       |
 | 7    | `/map`                                     | Reuse                                         | 6       |
@@ -32,25 +32,23 @@ Dagster (Python, M5.2)                    Quarkus API (Java, this guide)
 Steps 1–8 need only a small test file, so neither MinIO nor the Dagster asset (M5.2) blocks you.
 `/hourly` is M5.6 and repeats the same pattern. The M5.1 (a) native check in step 2 is done.
 
-## Settle these first
+## Settled first (2026-12-27)
 
-The plan leaves these open or contradicts itself. Suggested answers are marked →. Record yours in the plan.
+The plan's decision log records these. In short:
 
-1. **Does the 95% gate apply citywide?** The plan's metric table applies it to shares and `recovery_index`
-   without excluding citywide. `ride_hail.py` does not gate citywide rows, because they count every pickup, known
-   zone or not. The published stories follow the Python. → Gate boroughs, areas and zones only.
-2. **How does the edge cache notice a new snapshot?** ADR 0002 calls responses "keyed by snapshot id", but an ETag
-   is not part of the cache key; the URL is. With a long lifetime, visitors would keep getting old data.
-   → The page reads `snapshot_id` from `/status` and adds `&snapshot=<id>` to data requests. Give a long lifetime
-   only when that id is the loaded one, and a short lifetime otherwise.
-3. **Which reason wins when several apply?** A cell has one `reason_code`. → Fix an order, for example
-   `coordinate_era_no_zones`, `field_not_recorded`, `pre_handover_borough_share`, `missing_period`,
-   `incomplete_period`, `below_95_pickup_gate`, `baseline_below_1000`, `zero_denominator`. `low_volume_zone` comes
-   last, and is the only code besides `ok` with `usable = true`.
-4. **Does `service=all` include `car_service`?** The plan counts it in the total and also calls it an optional
-   toggle. Pick one before writing the query.
-5. **What does malformed input return?** The plan covers only 422. → `start=banana` is a **400** (cannot be read).
-   `metric=avg_passengers&service=ride_hail` is a **422** (understood, but not supported).
+1. **The 95% gate applies to boroughs, areas and zones, not citywide**, as in `ride_hail.py`: citywide rows count
+   every pickup, known zone or not.
+2. **The snapshot id goes in the URL.** An ETag is not part of the edge cache key; the URL is. The page reads
+   `snapshot_id` from `/status` and adds `&snapshot=<id>` to data requests. Send a long lifetime only when that id is
+   the loaded one, and a short lifetime otherwise.
+3. **One reason per cell, most permanent first:** `coordinate_era_no_zones`, `field_not_recorded`,
+   `pre_handover_borough_share`, `missing_period`, `incomplete_period`, `below_95_pickup_gate`, `baseline_below_1000`,
+   `zero_denominator`. `low_volume_zone` comes last, and is the only code besides `ok` with `usable = true`.
+4. **`service=all` counts every trip:** yellow, green, ride-hail, `car_service` from 2019-02 and `unknown_base` before
+   it, as one exact number. If any service active in the period has no data, the cell is `missing_period`, never a
+   partial sum. Shares still use only yellow, green and ride-hail.
+5. **Every rejected request is a 400**, with a body that names the rule: `start=banana` (cannot be read) and
+   `metric=avg_passengers&service=ride_hail` (understood, but not supported) differ only in `rule` and `message`.
 
 ## Response contract (proposed)
 
@@ -248,14 +246,15 @@ Keep it narrow: one metric, one grain, one geography, and `yellow` or `green`.
 
 1. Accept parameters with `@RestQuery String metric`, and so on.
 2. Turn the raw strings into a `SeriesRequest` record in one place. After that point, nothing handles raw input.
-3. Check the request against the catalog. If it isn't supported, throw your own `UnsupportedRequestException`.
+3. Check the request against the catalog. If it isn't supported, throw your own `InvalidRequestException`,
+   which carries a `rule` and a message. Use the same exception for input you can't parse.
 4. Query, and return the response contract above with `usable: true` and `reason_code: "ok"`.
-5. Map your exceptions to responses:
+5. Map that exception to a response:
 
    ```java
    @ServerExceptionMapper
-   RestResponse<Problem> unsupported(UnsupportedRequestException e) {
-       return RestResponse.ResponseBuilder.<Problem>create(422)
+   RestResponse<Problem> invalid(InvalidRequestException e) {
+       return RestResponse.ResponseBuilder.<Problem>create(400)
                .entity(new Problem(e.rule(), e.getMessage()))
                .build();
    }
@@ -263,7 +262,6 @@ Keep it narrow: one metric, one grain, one geography, and `yellow` or `green`.
 
 **Traps**
 
-- `RestResponse.Status` has no 422, so `Status.fromStatusCode(422)` ends up as a **500**. Use `create(422)`.
 - `@RestQuery YearMonth start` works, but bad input gives an empty **404**. Take a `String` and parse it yourself to
   return a useful 400.
 - `YearMonth.parse("banana")` throws `DateTimeParseException`, which is a **500** unless you catch or map it.
@@ -280,7 +278,7 @@ Keep it narrow: one metric, one grain, one geography, and `yellow` or `green`.
 | `trips`, `green`, 2019-04             | `missing_period`, not `0`                               |
 | `start=banana`                          | 400 with a message                                          |
 | `end` before `start`                  | 400                                                         |
-| `metric=nope`                           | 422 naming the rule                                         |
+| `metric=nope`                           | 400 naming the rule                                         |
 | a parameter left out                      | 400, not a 500 from a `null`                              |
 
 ## Step 5: Guardrails and `ride_hail_share_pct`
@@ -301,13 +299,11 @@ This is the heart of the API, and the best Java practice in it.
 | Month   | Citywide low                   | Citywide high       | Manhattan                                                  |
 | ------- | ------------------------------ | ------------------- | ---------------------------------------------------------- |
 | 2018-12 | 33.33                          | 40.0 (`is_range`) | suppressed: `pre_handover_borough_share`                 |
-| 2019-01 | suppressed: `missing_period` |                     | suppressed: same rule                                      |
+| 2019-01 | suppressed: `missing_period` |                     | suppressed: `pre_handover_borough_share`                 |
 | 2019-02 | 40.0                           | 40.0                | 38.78, **usable**: ride-hail coverage is exactly 95% |
 | 2019-03 | 40.0                           | 40.0                | suppressed: `below_95_pickup_gate` (92.5%)               |
 | 2019-04 | suppressed: green is missing   |                     | suppressed: same rule                                      |
 | 2019-05 | 40.0                           | 40.0                | 40.0                                                       |
-
-(2019-01 for Manhattan depends on the order you chose above.)
 
 **Traps**
 
@@ -327,10 +323,12 @@ Add one at a time, tests first:
 
 1. **`quarter` and `year`.** 2019 Q2 has 1,500 yellow trips. Green in Q2 is `incomplete_period`. Gates are evaluated on the
    whole period, not averaged over its months.
-2. **`borough`, `crz_area`, `zone`**, through the catalog's zones.
-3. **`trips_per_day`**, then **`service_share_pct`**.
-4. **`recovery_index`**, which needs 2019 baseline months in the fixture.
-5. **Ratio metrics** (`avg_fare` and the rest). Extend the fixture with the columns they need. Each is one numerator, one
+2. **`service=all`.** The fixture has no `car_service` after 2019-02, so later months are `missing_period`. Add rows for
+   one more month to test a complete total.
+3. **`borough`, `crz_area`, `zone`**, through the catalog's zones.
+4. **`trips_per_day`**, then **`service_share_pct`**.
+5. **`recovery_index`**, which needs 2019 baseline months in the fixture.
+6. **Ratio metrics** (`avg_fare` and the rest). Extend the fixture with the columns they need. Each is one numerator, one
    denominator and the services that record it, so adding the tenth should be one line of data, not a new method.
 
 **Think about:** when the third metric looks like the second, what is the same and what differs? A
@@ -442,7 +440,7 @@ Read: [Scheduler](https://quarkus.io/guides/scheduler), [SmallRye Health](https:
 
 ## Progress
 
-- [ ] Open questions settled and recorded in the plan
+- [x] Open questions settled and recorded in the plan
 - [X] 1. `/status` with fixed data
 - [ ] 2. DuckDB from a fixture
 - [x] 2b. Native spike measured (M5.1 a): JVM mode chosen; query time still to measure in step 4

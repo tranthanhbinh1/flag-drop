@@ -143,13 +143,14 @@ explorer grows past one page or needs multi-panel cross-filtering state.
 - **`/tmp` must be writable and executable in JVM mode**, because the DuckDB driver unpacks its library there and
   loads it. A Docker `--tmpfs /tmp` needs the `exec` option; a Kubernetes `emptyDir` is still to be tested.
 - **Requests are validated against the semantic catalog** (plan M5.0). An unsupported combination of
-  metric, service, geography and grain is a `422` with a reason; a supported request whose cells fail a
+  metric, service, geography and grain is a `400` naming the rule, like
+  malformed input; a supported request whose cells fail a
   guardrail is a `200` whose cells carry `usable = false` and a `reason_code`. The browser never computes a
   guardrail.
 - **Data: immutable snapshot directories plus `current.json`**, written by a Dagster asset from Gold. The
   API downloads a snapshot with an S3 client (no DuckDB extension to load at run time), loads it into an
   in-memory DuckDB at startup and swaps to a new one when the pointer changes.
-  The snapshot id is the ETag and part of the cache key.
+  The snapshot id is the ETag, and data URLs carry it as `snapshot=<id>` so that it is part of the cache key.
 - **Hosting: H1, self-hosted on the homelab behind a Cloudflare Tunnel, on a rented domain** (owner's choice,
   2026-12-21), **deployed on the homelab k3s cluster** (same day; part of the move off Compose, plan §10
   Phase 3). The API is a Deployment with a Service; `cloudflared` is a second Deployment that sends tunnel
