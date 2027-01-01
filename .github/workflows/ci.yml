@@ -41,7 +41,7 @@ jobs:
           node tools/check_site_extracts.mjs
 
       # setup-uv publishes no floating major tag (only vX.Y.Z), so pin the release; Dependabot bumps it.
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.7.13" # match the local uv that writes uv.lock; bump together
           python-version: "3.12"
